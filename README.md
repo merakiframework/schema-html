@@ -250,8 +250,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 - **A step whose every field a rule ignored is skipped**, going forward, going back, and
   at the start. It is judged against the answers so far, so the step is asked again
   once the answer that ignored its fields changes. The last step left to ask shows
-  Submit (or leads to the review), and the first shows no Back. Ignored answers are not
-  on the review or in `$result->data`.
+  Submit (or leads to the review), and the first shows no Back.
+- **An ignored answer is dropped** from the answers so far as soon as a rule ignores it,
+  in the page or on the server. It is never on the review or in `$result->data`, and
+  switching back asks for it afresh.
 - **The last step checks everything together.** That can fail on an earlier step's
   field, when a later answer switched a rule on. By default the whole form is drawn with
   every message (on the review's step, when there is one).

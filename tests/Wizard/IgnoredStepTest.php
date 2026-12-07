@@ -15,8 +15,9 @@ use PHPUnit\Framework\Attributes\Test;
  * going forward, going back, and when it starts — as 1.x skipped a group its rules hid.
  *
  * Whether a step is skipped is judged against the answers so far, so a step skipped once is
- * asked again when the answer that skipped it changes. An answer the rules ignored is not
- * listed on the review or handed over at the end.
+ * asked again when the answer that skipped it changes. An answer the rules ignored is dropped
+ * from the answers so far as soon as it is ignored — whichever store keeps them — so it is not
+ * listed on the review or handed over at the end, and switching back asks for it afresh.
  */
 #[Group('html')]
 #[Group('wizard')]
@@ -24,6 +25,7 @@ use PHPUnit\Framework\Attributes\Test;
 #[CoversClass(Steps::class)]
 #[CoversClass(StepRenderer::class)]
 #[CoversClass(Summary::class)]
+#[CoversClass(SessionStore::class)]
 final class IgnoredStepTest extends HtmlTestCase
 {
 	private function contact(): Definition
@@ -53,9 +55,9 @@ final class IgnoredStepTest extends HtmlTestCase
 		return $options;
 	}
 
-	private function wizard(?FormOptions $options = null, ?Definition $schema = null): Form
+	private function wizard(?FormOptions $options = null, ?Definition $schema = null, ?StateStore $store = null): Form
 	{
-		return new Form($schema ?? $this->contact(), $options ?? $this->steps(), new HiddenFieldStore(), $this->messages());
+		return new Form($schema ?? $this->contact(), $options ?? $this->steps(), $store ?? new HiddenFieldStore(), $this->messages());
 	}
 
 	private function stepOf(string $html): string
@@ -144,6 +146,37 @@ final class IgnoredStepTest extends HtmlTestCase
 		$this->assertSame('phone', $result->data?->method);
 		$this->assertSame('0412 345 678', $result->data?->phone);
 		$this->assertObjectNotHasProperty('email', $result->data);
+	}
+
+	#[Test]
+	public function an_answer_is_dropped_from_the_page_once_it_is_ignored(): void
+	{
+		$html = $this->changedToPhone($this->wizard());
+
+		$this->assertNone($html, 'input[type=hidden][name=email]');
+	}
+
+	#[Test]
+	public function an_answer_is_dropped_from_the_session_once_it_is_ignored(): void
+	{
+		$storage = new InMemoryStorage();
+
+		$this->changedToPhone($this->wizard(store: new SessionStore($storage)));
+		$kept = $storage->read('meraki_wizard');
+
+		$this->assertArrayNotHasKey('email', $kept);
+		$this->assertSame('phone', $kept['method'] ?? null);
+	}
+
+	#[Test]
+	public function switching_back_asks_for_it_afresh(): void
+	{
+		$wizard = $this->wizard();
+		$how = $this->next($wizard, $this->changedToPhone($wizard), 'back');
+
+		$byEmail = $this->next($wizard, $how, 'next', ['method' => 'email']);
+
+		$this->assertSame('', $this->one($byEmail, 'input[name=email]')->getAttribute('value') ?? '');
 	}
 
 	#[Test]

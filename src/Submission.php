@@ -75,39 +75,63 @@ final readonly class Submission
 	 */
 	public function withoutIgnored(SchemaValidationResult|array|View\Form $judged): self
 	{
-		return new self(self::leftIn($this->data, View\Form::of($judged)->fields), $this->action);
+		return new self((object) self::leftIn((array) $this->data, View\Form::of($judged)->fields), $this->action);
 	}
 
 	/**
-	 * @param list<View\Field> $fields the judged entries these answers were given for
+	 * The request as it came, less any answer the rules ignored, a row's included. Anything that
+	 * is not a field's answer, such as `__wizard`, is left as it is.
+	 *
+	 * {@see self::withoutIgnored()} does this to the shaped answers. It is public for
+	 * {@see Wizard\Form}, which keeps the request as it came between steps and drops an answer
+	 * from it as soon as a rule ignores it.
+	 *
+	 * @param array<array-key, mixed> $values the request, normalised by {@see Input}
+	 * @param SchemaValidationResult|array<string, mixed>|View\Form $judged a resolution of it
+	 * @return array<array-key, mixed>
 	 */
-	private static function leftIn(stdClass $answers, array $fields): stdClass
+	public static function requestWithoutIgnored(array $values, SchemaValidationResult|array|View\Form $judged): array
 	{
-		$kept = clone $answers;
+		return self::leftIn($values, View\Form::of($judged)->fields);
+	}
 
+	/**
+	 * Each answer the judged entries did not ignore. Rows are read in either shape: an array as
+	 * the request sent it, or an object as {@see self::read()} shaped it — and kept in that shape.
+	 *
+	 * @param array<array-key, mixed> $answers by field name
+	 * @param list<View\Field> $fields the judged entries these answers were given for
+	 * @return array<array-key, mixed>
+	 */
+	private static function leftIn(array $answers, array $fields): array
+	{
 		foreach ($fields as $field) {
 			if ($field->ignored) {
-				unset($kept->{$field->name});
+				unset($answers[$field->name]);
 
 				continue;
 			}
 
-			$rows = $kept->{$field->name} ?? null;
+			$rows = $answers[$field->name] ?? null;
 
 			if ($field->type !== 'collection' || !is_array($rows)) {
 				continue;
 			}
 
 			foreach ($field->rows as $row) {
-				if (($rows[$row->key] ?? null) instanceof stdClass) {
-					$rows[$row->key] = self::leftIn($rows[$row->key], $row->fields);
+				$answer = $rows[$row->key] ?? null;
+
+				if ($answer instanceof stdClass) {
+					$rows[$row->key] = (object) self::leftIn((array) $answer, $row->fields);
+				} elseif (is_array($answer)) {
+					$rows[$row->key] = self::leftIn($answer, $row->fields);
 				}
 			}
 
-			$kept->{$field->name} = $rows;
+			$answers[$field->name] = $rows;
 		}
 
-		return $kept;
+		return $answers;
 	}
 
 	/**

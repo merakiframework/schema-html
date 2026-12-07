@@ -39,6 +39,20 @@ final class IgnoredFieldTest extends HtmlTestCase
 		return $schema;
 	}
 
+	/** A delivery address only for a line that is posted. */
+	private function order(): Definition
+	{
+		$schema = $this->definition('order');
+		$kind = $schema->createEnumField('kind', ['digital', 'physical']);
+		$address = $schema->createTextField('address');
+		$schema->add(
+			$schema->createCollectionField('lines', $kind, $address)
+				->forEachRow($kind->when()->equals('digital')->thenIgnore($address)),
+		);
+
+		return $schema;
+	}
+
 	#[Test]
 	public function a_field_a_rule_ignored_is_not_drawn(): void
 	{
@@ -88,15 +102,7 @@ final class IgnoredFieldTest extends HtmlTestCase
 	#[Test]
 	public function a_field_ignored_in_one_row_is_drawn_in_the_next(): void
 	{
-		$schema = $this->definition('order');
-		$kind = $schema->createEnumField('kind', ['digital', 'physical']);
-		$address = $schema->createTextField('address');
-		$schema->add(
-			$schema->createCollectionField('lines', $kind, $address)
-				->forEachRow($kind->when()->equals('digital')->thenIgnore($address)),
-		);
-
-		$html = $this->draw($schema->resolve((object) ['lines' => [
+		$html = $this->draw($this->order()->resolve((object) ['lines' => [
 			'download' => (object) ['kind' => 'digital'],
 			'parcel' => (object) ['kind' => 'physical'],
 		]]));
@@ -122,14 +128,7 @@ final class IgnoredFieldTest extends HtmlTestCase
 	#[Test]
 	public function what_was_sent_for_a_field_ignored_in_a_row_is_left_out_of_that_row(): void
 	{
-		$schema = $this->definition('order');
-		$kind = $schema->createEnumField('kind', ['digital', 'physical']);
-		$address = $schema->createTextField('address');
-		$schema->add(
-			$schema->createCollectionField('lines', $kind, $address)
-				->forEachRow($kind->when()->equals('digital')->thenIgnore($address)),
-		);
-
+		$schema = $this->order();
 		$submission = Submission::read(['lines' => [
 			'download' => ['kind' => 'digital', 'address' => 'stale'],
 			'parcel' => ['kind' => 'physical', 'address' => '1 King St'],
@@ -139,5 +138,29 @@ final class IgnoredFieldTest extends HtmlTestCase
 
 		$this->assertEquals((object) ['kind' => 'digital'], $lines['download']);
 		$this->assertEquals((object) ['kind' => 'physical', 'address' => '1 King St'], $lines['parcel']);
+	}
+
+	/** A wizard keeps the request as it came between steps, so it drops answers from that shape. */
+	#[Test]
+	public function the_request_as_sent_loses_what_was_ignored_too_rows_included(): void
+	{
+		$schema = $this->order();
+		$request = [
+			'lines' => [
+				'download' => ['kind' => 'digital', 'address' => 'stale'],
+				'parcel' => ['kind' => 'physical', 'address' => '1 King St'],
+			],
+			'__wizard' => ['step' => '0'],
+		];
+
+		$judged = $schema->resolve(Submission::read($request, $schema->resolve())->data);
+
+		$this->assertSame([
+			'lines' => [
+				'download' => ['kind' => 'digital'],
+				'parcel' => ['kind' => 'physical', 'address' => '1 King St'],
+			],
+			'__wizard' => ['step' => '0'],
+		], Submission::requestWithoutIgnored($request, $judged));
 	}
 }

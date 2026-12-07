@@ -33,8 +33,9 @@ use Meraki\Schema\SchemaValidationResult;
  * {@see FormOptions::onFinalFailure()} says.
  *
  * A field the rules ignored is not drawn, and a step whose every field they ignored is passed
- * over going forward or back, so the last step left to ask is the one that finishes. Nothing
- * they ignored is listed on the review or handed over at the end.
+ * over going forward or back, so the last step left to ask is the one that finishes. An answer
+ * they ignored is dropped from the answers so far as soon as it is ignored, so it is never
+ * listed on the review or handed over at the end.
  *
  * The answers so far live in the {@see StateStore}, exactly as the request sent them; they are
  * shaped for the core ({@see Submission}) only to be judged. A prefill is one user's data, so
@@ -205,9 +206,16 @@ final class Form
 		}
 	}
 
+	/**
+	 * The page for a resolution of the answers so far, which lose any answer it says was ignored:
+	 * nothing is kept of a field the rules took out, in the page or on the server, so switching
+	 * back asks for it afresh.
+	 */
 	private function page(SchemaValidationResult $resolution, State $state): Result
 	{
-		return Result::render($this->draw(View\Form::of($resolution), $state));
+		$form = View\Form::of($resolution);
+
+		return Result::render($this->draw($form, $state->withData(Submission::requestWithoutIgnored($state->data, $form))));
 	}
 
 	private function draw(View\Form $form, State $state): string
