@@ -24,7 +24,7 @@ use Meraki\Schema\Html\Signer;
  *    so this matters most for per-step rules, values the user should not be able to
  *    revise after the fact, and keeping a later step's branching honest.
  */
-final class SignedHiddenFieldStore implements StateStore
+final class SignedHiddenFieldStore implements InPageStore
 {
 	private readonly HiddenFieldStore $inner;
 

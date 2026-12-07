@@ -238,6 +238,30 @@ final class SubmissionTest extends HtmlTestCase
 		$this->assertEquals((object) ['subscribe' => true], $data);
 	}
 
+	/**
+	 * A blank row prefilled from the first one (FieldOptions::inheritInNewItems()) is drawn with
+	 * a marker naming what it inherited. It is a new row only if the user pressed Add or filled
+	 * in something it did not inherit.
+	 */
+	#[Test]
+	public function an_inherited_blank_row_is_a_row_only_once_the_user_adds_it_or_fills_it_in(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createCollectionField('lessons', $schema->createDateField('date'), $schema->createTextField('notes')->makeOptional()));
+		$options = new FormOptions();
+		$options->configure('lessons')->inheritInNewItems('notes');
+
+		$html = $this->draw($schema->resolve((object) ['lessons' => ['row1' => (object) ['date' => '2027-01-04', 'notes' => 'Bring docs']]]), $options);
+
+		$left = Submission::read($this->posted($html), $schema->resolve())->data;
+		$filled = Submission::read($this->posted($html, ['lessons[row2][date]' => '2027-01-11']), $schema->resolve())->data;
+		$added = Submission::read($this->posted($html, [], 'add:lessons'), $schema->resolve())->data;
+
+		$this->assertSame(['row1'], array_keys($left->lessons));
+		$this->assertSame(['row1', 'row2'], array_keys($filled->lessons));
+		$this->assertSame(['row1', 'row2'], array_keys($added->lessons));
+	}
+
 	/** What a drawn form submits validates without the port shaping anything itself. */
 	#[Test]
 	public function what_the_form_submits_validates(): void

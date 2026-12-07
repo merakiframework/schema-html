@@ -75,4 +75,53 @@ abstract class HtmlTestCase extends TestCase
 	{
 		return array_map(static fn(DomElement $e): string => trim($e->textContent ?? ''), $this->all($html, $selector));
 	}
+
+	/**
+	 * What a browser would post for this markup: every named control's current value with
+	 * `$fill` typed over it, a checkbox or radio only when ticked, and the button pressed.
+	 *
+	 * @param array<string, string|null> $fill name => value; null unticks a checkbox
+	 * @param string|null $press the value of the `__wizard[action]` button pressed
+	 * @return array<array-key, mixed> the request body as PHP parses it
+	 */
+	protected function posted(string $html, array $fill = [], ?string $press = null): array
+	{
+		$pairs = [];
+
+		foreach ($this->all($html, 'input[name], select[name], textarea[name]') as $control) {
+			$name = $control->getAttribute('name') ?? '';
+			$type = $control->getAttribute('type');
+
+			if ($control->tagName === 'INPUT' && in_array($type, ['checkbox', 'radio'], true)) {
+				$ticked = array_key_exists($name, $fill)
+					? ($fill[$name] !== null && ($type === 'checkbox' || $fill[$name] === $control->getAttribute('value')))
+					: $control->hasAttribute('checked');
+
+				if ($ticked) {
+					$pairs[] = [$name, $control->getAttribute('value') ?? 'on'];
+				}
+
+				continue;
+			}
+
+			$pairs[] = [$name, $fill[$name] ?? $this->currentValue($control)];
+		}
+
+		if ($press !== null) {
+			$pairs[] = ['__wizard[action]', $press];
+		}
+
+		parse_str(implode('&', array_map(static fn(array $p): string => rawurlencode($p[0]) . '=' . rawurlencode($p[1]), $pairs)), $body);
+
+		return $body;
+	}
+
+	private function currentValue(DomElement $control): string
+	{
+		return match ($control->tagName) {
+			'SELECT' => $control->querySelector('option[selected]:not([disabled])')?->getAttribute('value') ?? '',
+			'TEXTAREA' => $control->textContent ?? '',
+			default => $control->getAttribute('value') ?? '',
+		};
+	}
 }

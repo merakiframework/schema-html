@@ -3,30 +3,35 @@ declare(strict_types=1);
 
 namespace Meraki\Schema\Html\Wizard;
 
+use Meraki\Schema\SchemaValidationResult;
+use stdClass;
+
 /**
- * The outcome of handling a wizard submission: either HTML to render next (the
- * next step, or the current step re-rendered with errors), or completion with the
- * full set of accumulated answers for the host to process.
+ * What handling one request of a wizard came to: a page to send back, or every answer, checked
+ * as a whole and passed, for the host to act on.
  */
-final class Result
+final readonly class Result
 {
 	private function __construct(
-		public readonly bool $completed,
-		public readonly ?string $html,
-		/** @var array<string, mixed> */
-		public readonly array $data,
-	) {}
+		public bool $completed,
+		public ?string $html,
+		public ?stdClass $data,
+		public ?SchemaValidationResult $resolution,
+	) {
+	}
 
+	/** Another page: the next step, the same one with its messages, or the review. */
 	public static function render(string $html): self
 	{
-		return new self(false, $html, []);
+		return new self(false, $html, null, null);
 	}
 
 	/**
-	 * @param array<string, mixed> $data
+	 * @param SchemaValidationResult $resolution the check of every answer, which passed
+	 * @param stdClass $data every answer, shaped as the core takes it
 	 */
-	public static function completed(array $data): self
+	public static function completed(SchemaValidationResult $resolution, stdClass $data): self
 	{
-		return new self(true, null, $data);
+		return new self(true, null, $data, $resolution);
 	}
 }

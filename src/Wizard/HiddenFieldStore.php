@@ -8,9 +8,9 @@ use Meraki\Schema\Html\Element;
 /**
  * Default, stateless store: accumulated answers travel in the page as hidden
  * inputs, so no server-side storage is required. It cannot carry file uploads and
- * exposes prior answers in the DOM.
+ * exposes prior answers in the DOM, so a wizard that asks for a secret refuses it.
  */
-final class HiddenFieldStore implements StateStore
+final class HiddenFieldStore implements InPageStore
 {
 	public function load(array $request): State
 	{
@@ -36,8 +36,8 @@ final class HiddenFieldStore implements StateStore
 
 	/**
 	 * Flattens nested (composite) values to bracketed input names, e.g.
-	 * ['address' => ['street' => 'x']] => ['address[street]' => 'x']. Empty and
-	 * null values are dropped (nothing to carry).
+	 * ['address' => ['street' => 'x']] => ['address[street]' => 'x']. Empty, null and
+	 * false values are dropped (nothing to carry); true is carried as `on`.
 	 *
 	 * Public so {@see SignedHiddenFieldStore} can sign and re-derive exactly the
 	 * same name/value pairs this store emits — two separate implementations would
@@ -59,11 +59,13 @@ final class HiddenFieldStore implements StateStore
 				continue;
 			}
 
-			if ($value === null || $value === '') {
+			// A ticked box goes back as a browser sends it, so the next request reads it the same
+			// way; an unticked one is sent as nothing, as a browser would.
+			if ($value === null || $value === '' || $value === false) {
 				continue;
 			}
 
-			$flat[$name] = (string) $value;
+			$flat[$name] = $value === true ? 'on' : (string) $value;
 		}
 
 		return $flat;

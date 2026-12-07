@@ -12,6 +12,7 @@ use PHPUnit\Framework\Attributes\Test;
 
 #[Group('html')]
 #[CoversClass(FormRenderer::class)]
+#[CoversClass(FieldDrawer::class)]
 #[CoversClass(FormOptionResolver::class)]
 #[CoversClass(Renderer::class)]
 final class FormRendererTest extends HtmlTestCase
@@ -102,6 +103,33 @@ final class FormRendererTest extends HtmlTestCase
 		$label = $this->one($html, 'label');
 		$this->assertSame('Favourite colour', $label->textContent);
 		$this->assertSame($this->one($html, 'input[name=favourite_colour]')->getAttribute('id'), $label->getAttribute('for'));
+	}
+
+	/**
+	 * A type says what kind of thing a field holds, not what it is for: an address field named
+	 * `pickup_location` is the pickup location, not "Address".
+	 */
+	#[Test]
+	public function every_type_is_labelled_by_its_field_name(): void
+	{
+		$schema = $this->definition();
+		$schema->add(
+			$schema->createNameField('emergency_contact'),
+			$schema->createEmailAddressField('work_email'),
+			$schema->createPasswordField('new_secret'),
+			$schema->createPhoneNumberField('mobile', ['AU', 'NZ']),
+			$schema->createAddressField('pickup_location', ['AU']),
+			$schema->createCreditCardField('payment'),
+		);
+
+		$html = $this->draw($schema->resolve());
+
+		$this->assertSame('Emergency contact', $this->one($html, '[data-name=emergency_contact] > label')->textContent);
+		$this->assertSame('Work email', $this->one($html, '[data-name=work_email] > label')->textContent);
+		$this->assertSame('New secret', $this->one($html, '[data-name=new_secret] > label')->textContent);
+		$this->assertSame('Mobile', $this->one($html, 'fieldset[data-name=mobile] > legend')->textContent);
+		$this->assertSame('Pickup location', $this->one($html, 'fieldset[data-name=pickup_location] > legend')->textContent);
+		$this->assertSame('Payment', $this->one($html, 'fieldset[data-name=payment] > legend')->textContent);
 	}
 
 	#[Test]
@@ -407,14 +435,21 @@ final class FormRendererTest extends HtmlTestCase
 
 	/** A port can draw a type of its own, or draw a built-in one its own way. */
 	#[Test]
-	public function a_renderer_can_be_registered_for_a_type(): void
+	public function a_control_can_be_given_for_a_type(): void
 	{
 		$schema = $this->definition();
-		$schema->add($schema->createUuidField('id'));
+		$schema->add($schema->createUuidField('id'), $schema->createTextField('note'));
 
-		$renderer = new FormRenderer();
-		$renderer->registerFieldRenderer('uuid', static fn(View\Field $field, object $o): Element => new Element('output', ['name' => $o->input_name]));
+		$output = new class implements Control {
+			public function draw(View\Field $field, object $options, Control\Drawing $drawing): Element
+			{
+				return new Element('output', ['name' => $options->input_name]);
+			}
+		};
 
-		$this->one($renderer->render($schema->resolve()), 'output[name=id]');
+		$html = (new FormRenderer(new FieldDrawer(['uuid' => $output])))->render($schema->resolve());
+
+		$this->one($html, 'output[name=id]');
+		$this->one($html, 'input[name=note]');
 	}
 }
