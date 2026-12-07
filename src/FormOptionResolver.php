@@ -3,76 +3,72 @@ declare(strict_types=1);
 
 namespace Meraki\Schema\Html;
 
-use Meraki\Schema\Field;
-
 /**
- * Resolves the effective UI options for a field by layering: global defaults,
- * per-field-type defaults, options inherited from a parent (composite) field,
- * and the caller-supplied form options. Also derives id/label/type fallbacks.
+ * Resolves the effective UI options for a field by layering: global defaults, the defaults
+ * for the field's type, and the caller-supplied options. Also derives the id, label, input
+ * name and autocomplete token.
+ *
+ * Keyed by the type a resolution names a field with (`email-address`, `phone-number`), so a
+ * field from a document resolves the same as one from a result.
  */
 final class FormOptionResolver
 {
 	private const DEFAULTS = [
-		// Labels here are the country-agnostic fallbacks; FormRenderer::renderAddressField
-		// replaces them with the terms the allowed country actually uses ("Suburb", "State").
-		// The autocomplete tokens are the HTML spec's names, which differ from our own.
-		//
-		// No 'renderer' is pinned per part: `country_code` and `administrative_area` become
-		// enums once the whitelist makes them a closed set, so each part has to fall back to
-		// the default for whatever type it currently is.
-		Field\Address::class => [
-			'type' => 'address',
-			'label' => 'Address',
-			'fields' => [
-				'organization'        => ['label' => 'Organisation',          'autocompleteToken' => 'organization'],
-				'line1'               => ['label' => 'Address',               'autocompleteToken' => 'address-line1'],
-				'line2'               => ['label' => 'Apartment, unit, etc.', 'autocompleteToken' => 'address-line2'],
-				'dependent_locality'  => ['label' => 'Suburb',                'autocompleteToken' => 'address-level3'],
-				'locality'            => ['label' => 'City',                  'autocompleteToken' => 'address-level2'],
-				'administrative_area' => ['label' => 'Administrative Area',   'autocompleteToken' => 'address-level1'],
-				'postal_code'         => ['label' => 'Postal Code',           'autocompleteToken' => 'postal-code'],
-				'country_code'        => ['label' => 'Country',               'autocompleteToken' => 'country'],
-			],
-			'renderer' => 'composite',
-		],
-		Field\Boolean::class => ['renderer' => 'checkbox'],
-		Field\Collection::class => ['type' => 'collection', 'renderer' => 'composite'],
-		Field\Composite::class => ['renderer' => 'composite'],
-		Field\CreditCard::class => [
-			'type' => 'credit-card',
-			'renderer' => 'composite',
-			'fields' => [
-				'holder'        => ['autocompleteToken' => 'cc-name'],
-				'number'        => ['autocompleteToken' => 'cc-number'],
-				'expiry'        => ['autocompleteToken' => 'cc-exp'],
-				'security_code' => ['autocompleteToken' => 'cc-csc'],
-			],
-		],
-		Field\Date::class => ['renderer' => 'date'],
-		Field\DateTime::class => ['renderer' => 'datetime-local'],
-		Field\Duration::class => ['renderer' => 'text'],
-		Field\EmailAddress::class => ['label' => 'Email Address', 'renderer' => 'email', 'autocompleteToken' => 'email'],
-		Field\Enum::class => ['renderer' => 'radiogroup', 'hint' => 'Please select an option'],
-		Field\File::class => ['renderer' => 'file'],
-		Field\Money::class => [
-			'type' => 'money',
-			'renderer' => 'composite',
-			'fields' => [
-				'amount'   => ['label' => 'Amount',   'renderer' => 'text'],
-				'currency' => ['label' => 'Currency', 'renderer' => 'dropdown'],
-			],
-		],
-		Field\Name::class => ['label' => 'Full Name', 'renderer' => 'text', 'autocompleteToken' => 'name'],
-		Field\Number::class => ['renderer' => 'number'],
-		Field\Passphrase::class => ['label' => 'Passphrase', 'renderer' => 'password', 'autocompleteToken' => 'current-password'],
-		Field\Password::class => ['label' => 'Password', 'renderer' => 'password', 'autocompleteToken' => 'current-password'],
-		Field\PhoneNumber::class => ['label' => 'Phone Number', 'renderer' => 'tel', 'autocompleteToken' => 'tel'],
-		Field\Text::class => ['multiline' => false, 'renderer' => 'text'],
-		Field\Time::class => ['renderer' => 'time'],
-		Field\Uri::class => ['renderer' => 'url', 'autocompleteToken' => 'url'],
-		Field\Uuid::class => ['renderer' => 'text'],
-		Field\Variant::class => ['renderer' => 'text'],
+		'address' => ['label' => 'Address', 'renderer' => 'composite'],
+		'boolean' => ['renderer' => 'checkbox'],
+		'collection' => ['renderer' => 'composite'],
+		'credit-card' => ['label' => 'Card', 'renderer' => 'composite'],
+		'date' => ['renderer' => 'date'],
+		'date-time' => ['renderer' => 'datetime-local'],
+		'duration' => ['renderer' => 'text'],
+		'email-address' => ['label' => 'Email Address', 'renderer' => 'email', 'autocompleteToken' => 'email'],
+		'enum' => ['renderer' => 'radiogroup', 'hint' => 'Please select an option'],
+		'file' => ['renderer' => 'file'],
+		'money' => ['renderer' => 'composite'],
+		'name' => ['label' => 'Full Name', 'renderer' => 'text', 'autocompleteToken' => 'name'],
+		'number' => ['renderer' => 'number'],
+		'password' => ['label' => 'Password', 'renderer' => 'password', 'autocompleteToken' => 'current-password'],
+		'phone-number' => ['label' => 'Phone Number', 'renderer' => 'composite'],
+		'slot' => [],
+		'text' => ['multiline' => false, 'renderer' => 'text'],
+		'time' => ['renderer' => 'time'],
+		'uri' => ['renderer' => 'url', 'autocompleteToken' => 'url'],
+		'uuid' => ['renderer' => 'text'],
 	];
+
+	/**
+	 * Each part of a record, as the record names it. The autocomplete tokens are the HTML
+	 * spec's names, which differ from ours. An address's locality, subdivision and postal code
+	 * labels here are the country-agnostic fallbacks; {@see AddressVocabulary} replaces them
+	 * with the terms the allowed country uses.
+	 */
+	private const PARTS = [
+		'address' => [
+			'street' => ['label' => 'Street address'],
+			'dependent_locality' => ['label' => 'Dependent Locality', 'autocompleteToken' => 'address-level3'],
+			'locality' => ['label' => 'Locality', 'autocompleteToken' => 'address-level2'],
+			'subdivision' => ['label' => 'Administrative Area', 'autocompleteToken' => 'address-level1'],
+			'postal_code' => ['label' => 'Postal Code', 'autocompleteToken' => 'postal-code'],
+			'country' => ['label' => 'Country', 'autocompleteToken' => 'country', 'hint' => 'Please select an option'],
+		],
+		'credit-card' => [
+			'number' => ['label' => 'Card number', 'autocompleteToken' => 'cc-number'],
+			'expiry' => ['label' => 'Expiry', 'autocompleteToken' => 'cc-exp'],
+			'name' => ['label' => 'Name on card', 'autocompleteToken' => 'cc-name'],
+			'security_code' => ['label' => 'Security code', 'autocompleteToken' => 'cc-csc'],
+		],
+		'money' => [
+			'currency' => ['label' => 'Currency', 'hint' => 'Please select an option'],
+			'amount' => ['label' => 'Amount'],
+		],
+		'phone-number' => [
+			'country' => ['label' => 'Country', 'hint' => 'Please select an option'],
+			'number' => ['label' => 'Phone number', 'autocompleteToken' => 'tel'],
+		],
+	];
+
+	/** The input each kind of slot is entered with. */
+	private const SLOT_RENDERERS = ['date' => 'date', 'date-time' => 'datetime-local', 'time' => 'time'];
 
 	private const GLOBAL_DEFAULTS = [
 		'readonly'  => false,
@@ -82,34 +78,66 @@ final class FormOptionResolver
 	];
 
 	/**
-	 * @param array $formOptions The form-level options array (see FormOptions::toArray()).
+	 * @param array<string, mixed> $options the caller's options for this field (see
+	 *        FormOptions::configureOptionsFor()), plus `input_name` and `path` when the
+	 *        field is drawn inside another
 	 */
-	public function __construct(private readonly array $formOptions = [])
+	public function resolve(View\Field $field, array $options = []): object
 	{
-	}
+		$options = array_merge(self::GLOBAL_DEFAULTS, $this->defaultsFor($field), $options);
 
-	public function resolve(Field $field, array $fieldSpecificOptions = []): object
-	{
-		$fieldName = $field->name->value;
-
-		$options = array_merge(
-			self::GLOBAL_DEFAULTS,
-			self::DEFAULTS[$field::class] ?? [],
-			$fieldSpecificOptions,
-		);
-
-		$options['id']    ??= 'input-' . hash('sha256', $fieldName);
-		$options['label'] ??= ucfirst(str_replace('_', ' ', $fieldName));
-		$options['type']  ??= $this->typeFor($field);
+		$options['input_name'] ??= $field->name;
+		$options['path'] ??= $field->name;
+		$options['id'] ??= self::idFor($options['input_name']);
+		$options['label'] ??= self::labelFor($field->name);
+		$options['type'] ??= $field->type;
 		$options['autocomplete'] = $this->autocompleteFor($options);
 
 		return (object) $options;
 	}
 
 	/**
-	 * Collapses the semantic token for this field type (`autocompleteToken`, set above or
-	 * inherited from a parent composite's `fields` map) and the caller's own wish
-	 * (`autocomplete`, see FieldOptions::autocomplete()) into the attribute's final value.
+	 * One part of a record: the part's defaults, then what the renderer derived for it (an
+	 * address part's label in the allowed country's terms), then the caller's options for it.
+	 *
+	 * @param object $record the record's resolved options
+	 * @param array<string, mixed> $derived
+	 */
+	public function resolvePart(object $record, View\Field $field, string $part, array $derived = []): object
+	{
+		$options = array_merge(
+			self::GLOBAL_DEFAULTS,
+			['readonly' => $record->readonly, 'disabled' => $record->disabled],
+			self::PARTS[$field->type][$part] ?? [],
+			$derived,
+			(array) ($record->{$part} ?? []),
+		);
+
+		$options['input_name'] = "{$record->input_name}[{$part}]";
+		$options['path'] = "{$record->path}.{$part}";
+		$options['id'] ??= self::idFor($options['input_name']);
+		$options['label'] ??= self::labelFor($part);
+		$options['autocomplete'] = $this->autocompleteFor($options);
+
+		return (object) $options;
+	}
+
+	/** @return array<string, mixed> */
+	private function defaultsFor(View\Field $field): array
+	{
+		$defaults = self::DEFAULTS[$field->type] ?? [];
+
+		if ($field->type === 'slot') {
+			$defaults['renderer'] = self::SLOT_RENDERERS[$field->setting('slotType')] ?? 'datetime-local';
+		}
+
+		return $defaults;
+	}
+
+	/**
+	 * Collapses the semantic token for this field or part (`autocompleteToken`) and the
+	 * caller's own wish (`autocomplete`, see FieldOptions::autocomplete()) into the
+	 * attribute's final value.
 	 *
 	 * `null` means emit nothing, which is what fields with no meaningful token want —
 	 * guessing a token is worse than leaving autofill to the browser's own heuristics.
@@ -128,10 +156,13 @@ final class FormOptionResolver
 		};
 	}
 
-	private function typeFor(Field $field): string
+	private static function idFor(string $inputName): string
 	{
-		$shortName = substr((string) strrchr('\\' . $field::class, '\\'), 1);
+		return 'input-' . hash('sha256', $inputName);
+	}
 
-		return strtolower((string) preg_replace('/(?<!^)[A-Z]/', '-$0', $shortName));
+	private static function labelFor(string $name): string
+	{
+		return ucfirst(str_replace('_', ' ', $name));
 	}
 }

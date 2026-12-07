@@ -1,0 +1,128 @@
+<?php
+declare(strict_types=1);
+
+namespace Meraki\Schema\Html;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\Test;
+
+/**
+ * Phone numbers, money and cards are records: one value made of named parts, each part its
+ * own control, submitted as `name[part]`.
+ */
+#[Group('html')]
+#[CoversClass(FormRenderer::class)]
+#[CoversClass(FormOptionResolver::class)]
+final class RecordRenderTest extends HtmlTestCase
+{
+	// Phone numbers.
+
+	#[Test]
+	public function a_phone_number_from_one_country_asks_only_for_the_number(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createPhoneNumberField('mobile', ['AU']));
+
+		$html = $this->draw($schema->resolve());
+
+		$this->one($html, 'input[type=hidden][name="mobile[country]"][value=AU]');
+		$number = $this->one($html, 'input[type=tel][name="mobile[number]"][required]');
+		$this->assertSame('tel', $number->getAttribute('autocomplete'));
+		$this->assertSame('Phone Number', $this->one($html, "label[for=\"{$number->getAttribute('id')}\"]")->textContent);
+		$this->assertNone($html, 'fieldset');
+	}
+
+	#[Test]
+	public function a_phone_number_from_several_countries_asks_which(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createPhoneNumberField('mobile', ['AU', 'NZ']));
+
+		$html = $this->draw($schema->resolve((object) ['mobile' => (object) ['number' => '021 123 4567', 'country' => 'NZ']]));
+
+		$this->assertSame('Phone Number', $this->one($html, 'fieldset[data-name=mobile] > legend')->textContent);
+		$this->assertStringContainsString('<option value="NZ" selected>New Zealand</option>', $html);
+		$this->assertSame('021 123 4567', $this->one($html, 'input[name="mobile[number]"]')->getAttribute('value'));
+	}
+
+	// Money.
+
+	#[Test]
+	public function money_in_one_currency_asks_only_for_the_amount_and_shows_the_currency(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createMoneyField('price', ['AUD' => 2]));
+
+		$html = $this->draw($schema->resolve());
+
+		$this->one($html, 'input[type=hidden][name="price[currency]"][value=AUD]');
+		$amount = $this->one($html, 'input[name="price[amount]"]');
+		$this->assertSame('decimal', $amount->getAttribute('inputmode'));
+		$this->assertSame('AUD', $this->one($html, '[data-name=price] .mf-affix')->textContent);
+	}
+
+	#[Test]
+	public function money_in_several_currencies_asks_which(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createMoneyField('price', ['AUD' => 2, 'NZD' => 2]));
+
+		$html = $this->draw($schema->resolve((object) ['price' => (object) ['currency' => 'NZD', 'amount' => '12.50']]));
+
+		$this->assertStringContainsString('<option value="NZD" selected>NZD</option>', $html);
+		$this->assertSame('12.50', $this->one($html, 'input[name="price[amount]"]')->getAttribute('value'));
+	}
+
+	#[Test]
+	public function a_parts_options_are_configured_through_its_record(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createMoneyField('price', ['AUD' => 2, 'NZD' => 2]));
+
+		$options = new FormOptions();
+		$options->configureOptionsFor('price')->configureOptionsFor('amount')->label('How much?');
+		$options->configureOptionsFor('price')->configureOptionsFor('currency')->labelOption('AUD', 'A$');
+
+		$html = $this->draw($schema->resolve(), $options);
+
+		$this->assertSame('How much?', $this->one($html, '[data-name="price.amount"] label')->textContent);
+		$this->assertStringContainsString('<option value="AUD">A$</option>', $html);
+	}
+
+	// Cards.
+
+	#[Test]
+	public function a_card_asks_for_each_part_with_its_autofill_token(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createCreditCardField('card'));
+
+		$html = $this->draw($schema->resolve());
+
+		$this->assertSame('cc-number', $this->one($html, 'input[name="card[number]"][required]')->getAttribute('autocomplete'));
+		$this->assertSame('cc-exp', $this->one($html, 'input[type=month][name="card[expiry]"][required]')->getAttribute('autocomplete'));
+		$this->assertSame('cc-name', $this->one($html, 'input[name="card[name]"][required]')->getAttribute('autocomplete'));
+		$this->assertSame('cc-csc', $this->one($html, 'input[name="card[security_code]"]')->getAttribute('autocomplete'));
+	}
+
+	/** The number and security code are redacted by the core, so they are typed again. */
+	#[Test]
+	public function a_cards_secrets_are_never_drawn_back(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createCreditCardField('card'));
+
+		$html = $this->draw($schema->resolve((object) ['card' => (object) [
+			'number' => '4111111111111111',
+			'expiry' => '2030-12',
+			'name' => 'Ada Lovelace',
+			'security_code' => '123',
+		]]));
+
+		$this->assertStringNotContainsString('4111', $html);
+		$this->assertStringNotContainsString('"123"', $html);
+		$this->assertSame('2030-12', $this->one($html, 'input[name="card[expiry]"]')->getAttribute('value'));
+		$this->assertSame('Ada Lovelace', $this->one($html, 'input[name="card[name]"]')->getAttribute('value'));
+	}
+}

@@ -3,8 +3,6 @@ declare(strict_types=1);
 
 namespace Meraki\Schema\Html;
 
-use Meraki\Schema\Facade;
-use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -13,13 +11,13 @@ use PHPUnit\Framework\Attributes\CoversClass;
 #[CoversClass(FormRenderer::class)]
 #[CoversClass(FormOptions::class)]
 #[CoversClass(DialogView::class)]
-final class GroupTest extends TestCase
+final class GroupTest extends HtmlTestCase
 {
-	private function schema(): Facade
+	private function schema(): \Meraki\Schema\Definition
 	{
-		$schema = new Facade('signup');
-		$schema->addNameField('name');
-		$schema->addEmailAddressField('email');
+		$schema = $this->definition('signup');
+		$schema->add($schema->createNameField('name'));
+		$schema->add($schema->createEmailAddressField('email'));
 
 		return $schema;
 	}
@@ -32,7 +30,7 @@ final class GroupTest extends TestCase
 		$options->group('Your name', ['name']);
 		$options->group('Contact', ['email']);
 
-		$html = (new FormRenderer())->render($this->schema(), $options);
+		$html = $this->draw($this->schema()->resolve(), $options);
 
 		$this->assertStringContainsString('<fieldset class="mf-group"><legend>Your name</legend>', $html);
 		$this->assertStringContainsString('<fieldset class="mf-group"><legend>Contact</legend>', $html);
@@ -50,7 +48,7 @@ final class GroupTest extends TestCase
 		$options->group('Your name', ['name']);
 		$options->group('Contact', ['email']);
 
-		$html = (new FormRenderer())->render($this->schema(), $options);
+		$html = $this->draw($this->schema()->resolve(), $options);
 
 		$this->assertStringContainsString('<details class="mf-group"><summary>Your name</summary>', $html);
 		$this->assertStringContainsString('<summary>Contact</summary>', $html);
@@ -64,7 +62,7 @@ final class GroupTest extends TestCase
 		$options->asDialogs();
 		$options->group('Your name', ['name']);
 
-		$html = (new FormRenderer())->render($this->schema(), $options);
+		$html = $this->draw($this->schema()->resolve(), $options);
 
 		$this->assertStringContainsString('<dialog id="mf-group-0"', $html);
 		$this->assertStringContainsString('command="show-modal" commandfor="mf-group-0"', $html);
@@ -80,7 +78,7 @@ final class GroupTest extends TestCase
 		$options->group('Your name', ['name']);
 		$options->group('Contact', ['email'])->asDetails(open: true);
 
-		$html = (new FormRenderer())->render($this->schema(), $options);
+		$html = $this->draw($this->schema()->resolve(), $options);
 
 		$this->assertStringContainsString('<fieldset class="mf-group"><legend>Your name</legend>', $html);
 		$this->assertStringContainsString('<details class="mf-group" open><summary>Contact</summary>', $html);

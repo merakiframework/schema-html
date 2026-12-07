@@ -24,7 +24,7 @@
     ],
     "require": {
         "php": "^8.5",
-        "meraki/schema": "^1.14",
+        "meraki/schema": "2.0.x-dev",
         "psr/http-message": "^1.1 || ^2.0"
     },
     "require-dev": {

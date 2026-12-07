@@ -1,0 +1,40 @@
+@locale = en
+
+shape.missing = This {$kind} is required.
+shape.unreadable = That is not a valid {$kind}.
+
+kind.Text = value
+kind.Name = name
+kind.EmailAddress = email address
+kind.Password = password
+kind.Boolean = answer
+kind.Collection = list
+kind.Address = address
+kind.Money = amount
+kind.PhoneNumber = phone number
+kind.CreditCard = card
+
+part.street = street address
+part.locality = locality
+part.subdivision = state
+part.postal_code = postal code
+part.country = country
+part.amount = amount
+part.currency = currency
+part.number = number
+part.expiry = expiry date
+part.name = name
+
+list.separator = {|, |}
+list.lastSeparator = {| or |}
+bound.true = yes
+bound.false = no
+
+minLength = Use at least {$bound} characters.
+maxLength = Use no more than {$bound} characters.
+minCount = Add at least {$bound}.
+accepted = You have to accept this to continue.
+allowedCurrencies = Choose one of these currencies: {$bound}.
+allowedCountries = Choose one of these countries: {$bound}.
+postalCodeFormat = That is not a valid {$part} for the country you chose.
+numberRequired = Enter the {$part}.

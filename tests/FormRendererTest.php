@@ -3,138 +3,277 @@ declare(strict_types=1);
 
 namespace Meraki\Schema\Html;
 
-use Meraki\Schema\Facade;
-use PHPUnit\Framework\TestCase;
-use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\Attributes\Group;
+use Meraki\Schema\Field\Slot\Type as SlotType;
+use Meraki\Schema\Html\Support\OpenSlots;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\Test;
 
 #[Group('html')]
 #[CoversClass(FormRenderer::class)]
 #[CoversClass(FormOptionResolver::class)]
-#[CoversClass(ValidationMessages::class)]
-final class FormRendererTest extends TestCase
+#[CoversClass(Renderer::class)]
+final class FormRendererTest extends HtmlTestCase
 {
 	#[Test]
-	public function it_renders_a_form_with_an_input_per_field(): void
+	public function it_draws_a_form_with_a_control_per_field_and_one_submit(): void
 	{
-		$schema = new Facade('signup');
-		$schema->addNameField('full_name')->minLengthOf(1)->maxLengthOf(255);
-		$schema->addEmailAddressField('email');
-		$schema->addBooleanField('subscribe')->makeOptional();
-		$schema->addEnumField('plan', ['free', 'pro']);
+		$schema = $this->definition('signup');
+		$schema->add(
+			$schema->createNameField('full_name'),
+			$schema->createEmailAddressField('email'),
+			$schema->createBooleanField('subscribe')->makeOptional(),
+			$schema->createEnumField('plan', ['free', 'pro']),
+		);
 
-		$html = (new FormRenderer())->render($schema);
+		$html = $this->draw($schema->resolve());
 
-		$this->assertStringContainsString('<form id="signup"', $html);
-		$this->assertStringContainsString('type="email"', $html);
-		$this->assertStringContainsString('type="checkbox"', $html);
-		$this->assertStringContainsString('type="radio"', $html);
+		$form = $this->one($html, 'form#signup');
+		$this->assertTrue($form->hasAttribute('novalidate'));
+		$this->assertSame('post', $form->getAttribute('method'));
+		$this->one($html, 'input[type=text][name=full_name][required]');
+		$this->one($html, 'input[type=email][name=email][required]');
+		$this->one($html, 'input[type=checkbox][name=subscribe]');
+		$this->assertCount(2, $this->all($html, 'input[type=radio][name=plan]'));
 		$this->assertStringContainsString('<button type="submit">Submit</button>', $html);
-		$this->assertStringContainsString('required', $html);
+	}
+
+	/** A result, the decoded document and a form already read all draw the same markup. */
+	#[Test]
+	public function it_draws_the_same_form_from_a_result_a_document_or_a_reading(): void
+	{
+		$schema = $this->definition('signup');
+		$schema->add($schema->createEmailAddressField('email'));
+		$result = $schema->resolve((object) ['email' => 'ada@example.com']);
+
+		$fromResult = $this->draw($result);
+
+		$this->assertSame($fromResult, $this->draw(json_decode((string) json_encode($result), true)));
+		$this->assertSame($fromResult, $this->draw(View\Form::of($result)));
 	}
 
 	#[Test]
 	public function boolean_attributes_render_bare_and_false_ones_are_omitted(): void
 	{
-		$schema = new Facade('f');
-		$schema->addEmailAddressField('email'); // required (not optional)
+		$schema = $this->definition();
+		$schema->add($schema->createEmailAddressField('email'));
 
-		$html = (new FormRenderer())->render($schema);
+		$html = $this->draw($schema->resolve());
 
-		// required default true -> must appear as a bare attribute on the input
 		$this->assertMatchesRegularExpression('/<input[^>]*\srequired(\s|>)/', $html);
-		// readonly/disabled default false -> must NOT appear on the input
 		$this->assertStringNotContainsString('readonly', $html);
 		$this->assertStringNotContainsString('disabled', $html);
 	}
 
+	/** `field` is the definition as the rules left it, so a field a rule made optional is drawn optional. */
 	#[Test]
-	public function it_applies_form_options_for_method_action_and_field_labels(): void
+	public function an_optional_field_is_not_required(): void
 	{
-		$schema = new Facade('signup');
-		$schema->addEmailAddressField('email');
+		$schema = $this->definition();
+		$schema->add($schema->createTextField('nickname')->makeOptional());
+
+		$this->assertFalse($this->one($this->draw($schema->resolve()), 'input[name=nickname]')->hasAttribute('required'));
+	}
+
+	#[Test]
+	public function it_applies_form_options_for_method_action_and_labels(): void
+	{
+		$schema = $this->definition('signup');
+		$schema->add($schema->createEmailAddressField('email'));
 
 		$options = (new FormOptions())->postTo('/signup');
 		$options->configureOptionsFor('email')->label('Your email address');
 
-		$html = (new FormRenderer())->render($schema, $options);
+		$html = $this->draw($schema->resolve(), $options);
 
-		$this->assertStringContainsString('action="/signup"', $html);
-		$this->assertStringContainsString('method="post"', $html);
-		$this->assertStringContainsString('Your email address', $html);
+		$this->assertSame('/signup', $this->one($html, 'form')->getAttribute('action'));
+		$this->assertSame('Your email address', $this->one($html, 'label')->textContent);
 	}
 
 	#[Test]
-	public function it_adds_multipart_encoding_when_a_file_field_is_present(): void
+	public function a_label_names_its_control(): void
 	{
-		$schema = new Facade('upload');
-		$schema->addFileField('resume');
+		$schema = $this->definition();
+		$schema->add($schema->createTextField('favourite_colour'));
 
-		$options = (new FormOptions())->postTo('/upload');
-		$html = (new FormRenderer())->render($schema, $options);
+		$html = $this->draw($schema->resolve());
 
-		$this->assertStringContainsString('enctype="multipart/form-data"', $html);
-		$this->assertStringContainsString('type="file"', $html);
+		$label = $this->one($html, 'label');
+		$this->assertSame('Favourite colour', $label->textContent);
+		$this->assertSame($this->one($html, 'input[name=favourite_colour]')->getAttribute('id'), $label->getAttribute('for'));
 	}
 
 	#[Test]
-	public function it_renders_inline_validation_errors_after_validation(): void
+	public function it_sends_multipart_when_a_file_is_asked_for(): void
 	{
-		$schema = new Facade('signup');
-		$schema->addNameField('full_name')->minLengthOf(1);
+		$schema = $this->definition('upload');
+		$schema->add($schema->createFileField('resume'));
 
-		$result = $schema->validate(['full_name' => null]);
+		$html = $this->draw($schema->resolve());
 
-		$options = (new FormOptions())->postTo('/signup');
-		$html = (new FormRenderer())->render($schema, $options, $result);
-
-		$this->assertStringContainsString('<div class="errors">', $html);
-		$this->assertStringContainsString('<p>', $html);
+		$this->assertSame('multipart/form-data', $this->one($html, 'form')->getAttribute('enctype'));
+		$this->one($html, 'input[type=file][name=resume]');
 	}
 
 	#[Test]
-	public function it_renders_a_phone_number_country_error(): void
+	public function a_form_with_no_file_is_not_multipart(): void
 	{
-		$schema = new Facade('contact');
-		$schema->addPhoneNumberField('phone', ['AU']);
+		$schema = $this->definition();
+		$schema->add($schema->createTextField('note'));
 
-		// A valid US number, but the field only allows AU.
-		$result = $schema->validate(['phone' => '+12015550123']);
-
-		$options = (new FormOptions())->postTo('/contact');
-		$html = (new FormRenderer())->render($schema, $options, $result);
-
-		$this->assertStringContainsString('Enter a phone number from: AU', $html);
+		$this->assertFalse($this->one($this->draw($schema->resolve()), 'form')->hasAttribute('enctype'));
 	}
 
 	#[Test]
-	public function it_throws_an_exception_if_field_does_not_support_renderer(): void
+	public function what_was_submitted_is_drawn_back(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createTextField('note'), $schema->createEnumField('plan', ['free', 'pro']));
+
+		$html = $this->draw($schema->resolve((object) ['note' => 'hello "there"', 'plan' => 'pro']));
+
+		$this->assertSame('hello "there"', $this->one($html, 'input[name=note]')->getAttribute('value'));
+		$this->assertTrue($this->one($html, 'input[name=plan][value=pro]')->hasAttribute('checked'));
+		$this->assertFalse($this->one($html, 'input[name=plan][value=free]')->hasAttribute('checked'));
+	}
+
+	#[Test]
+	public function a_default_is_drawn_when_nothing_was_given(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createTextField('country_name')->defaultsTo('Australia'));
+
+		$this->assertSame('Australia', $this->one($this->draw($schema->resolve()), 'input[name=country_name]')->getAttribute('value'));
+	}
+
+	#[Test]
+	public function a_password_is_never_drawn_back(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createPasswordField('secret'));
+
+		$html = $this->draw($schema->resolve((object) ['secret' => 'hunter2hunter2']));
+
+		$this->assertStringNotContainsString('hunter2', $html);
+		$this->assertFalse($this->one($html, 'input[type=password]')->hasAttribute('value'));
+	}
+
+	#[Test]
+	public function a_checked_box_is_drawn_checked(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createBooleanField('subscribe')->makeOptional());
+
+		$this->assertTrue($this->one($this->draw($schema->resolve((object) ['subscribe' => true])), 'input[name=subscribe]')->hasAttribute('checked'));
+		$this->assertFalse($this->one($this->draw($schema->resolve((object) ['subscribe' => false])), 'input[name=subscribe]')->hasAttribute('checked'));
+	}
+
+	#[Test]
+	#[DataProvider('inputTypes')]
+	public function each_field_type_gets_the_input_that_fits_it(string $type, string $selector): void
+	{
+		$schema = $this->definition();
+		$schema->add(match ($type) {
+			'name' => $schema->createNameField('subject'),
+			'email-address' => $schema->createEmailAddressField('subject'),
+			'password' => $schema->createPasswordField('subject'),
+			'uri' => $schema->createUriField('subject'),
+			'uuid' => $schema->createUuidField('subject'),
+			'number' => $schema->createNumberField('subject'),
+			'duration' => $schema->createDurationField('subject'),
+			'date' => $schema->createDateField('subject'),
+			'date-time' => $schema->createDateTimeField('subject'),
+			'time' => $schema->createTimeField('subject'),
+			'file' => $schema->createFileField('subject'),
+			'text' => $schema->createTextField('subject'),
+		});
+
+		$this->one($this->draw($schema->resolve()), $selector);
+	}
+
+	public static function inputTypes(): array
+	{
+		return [
+			'name' => ['name', 'input[type=text][name=subject]'],
+			'email address' => ['email-address', 'input[type=email][name=subject]'],
+			'password' => ['password', 'input[type=password][name=subject]'],
+			'uri' => ['uri', 'input[type=url][name=subject]'],
+			'uuid' => ['uuid', 'input[type=text][name=subject]'],
+			'number' => ['number', 'input[type=number][name=subject]'],
+			'duration' => ['duration', 'input[type=text][name=subject]'],
+			'date' => ['date', 'input[type=date][name=subject]'],
+			'date-time' => ['date-time', 'input[type=datetime-local][name=subject]'],
+			'time' => ['time', 'input[type=time][name=subject]'],
+			'file' => ['file', 'input[type=file][name=subject]'],
+			'text' => ['text', 'input[type=text][name=subject]'],
+		];
+	}
+
+	/** A slot is a date, a date-time or a time, whichever its source offers. */
+	#[Test]
+	#[DataProvider('slotTypes')]
+	public function a_slot_is_drawn_as_the_kind_of_input_its_source_offers(SlotType $slotType, string $inputType): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createSlotField('appointment', new OpenSlots($slotType, 'consults')));
+
+		$input = $this->one($this->draw($schema->resolve()), 'input[name=appointment]');
+
+		$this->assertSame($inputType, $input->getAttribute('type'));
+		$this->assertSame('consults', $input->getAttribute('data-slot-source'));
+	}
+
+	public static function slotTypes(): array
+	{
+		return [
+			'date' => [SlotType::Date, 'date'],
+			'date-time' => [SlotType::DateTime, 'datetime-local'],
+			'time' => [SlotType::Time, 'time'],
+		];
+	}
+
+	#[Test]
+	public function it_refuses_a_renderer_that_does_not_fit_the_field(): void
 	{
 		$this->expectException(\RuntimeException::class);
-		$this->expectExceptionMessage('Renderer "text" is not compatible with field type: Meraki\Schema\Field\Boolean');
+		$this->expectExceptionMessage('Renderer "text" is not compatible with field type: boolean');
 
-		$schema = new Facade('signup');
-		$schema->addBooleanField('subscribe');
+		$schema = $this->definition();
+		$schema->add($schema->createBooleanField('subscribe'));
 
-		$options = (new FormOptions())->postTo('/signup');
-		$options->configureOptionsFor('subscribe')->renderAs(Renderer::Text); // text renderer not supported for boolean field
+		$options = new FormOptions();
+		$options->configureOptionsFor('subscribe')->renderAs(Renderer::Text);
 
-		(new FormRenderer())->render($schema, $options);
+		$this->draw($schema->resolve(), $options);
+	}
+
+	#[Test]
+	public function text_can_be_drawn_as_a_textarea(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createTextField('bio'));
+
+		$options = new FormOptions();
+		$options->configureOptionsFor('bio')->renderAsTextarea();
+
+		$html = $this->draw($schema->resolve((object) ['bio' => 'I <3 forms']), $options);
+
+		$this->assertSame('I <3 forms', $this->one($html, 'textarea[name=bio]')->textContent);
 	}
 
 	#[Test]
 	public function an_enum_supports_three_render_modes(): void
 	{
 		$cases = [
-			['radiogroup', ['class="mf-radiogroup"', 'type="radio"']],
-			['buttongroup', ['class="mf-buttongroup"', 'type="radio"']],
-			['select', ['class="mf-select"', '<select']],
+			['radiogroup', 'fieldset.mf-radiogroup input[type=radio]'],
+			['buttongroup', 'fieldset.mf-buttongroup input[type=radio]'],
+			['select', 'select.mf-select'],
 		];
 
-		foreach ($cases as [$mode, $expected]) {
-			$schema = new Facade('signup');
-			$schema->addEnumField('plan', ['free', 'pro']);
+		foreach ($cases as [$mode, $selector]) {
+			$schema = $this->definition();
+			$schema->add($schema->createEnumField('plan', ['free', 'pro']));
 			$options = new FormOptions();
 			$field = $options->configureOptionsFor('plan');
 			match ($mode) {
@@ -143,129 +282,139 @@ final class FormRendererTest extends TestCase
 				'select' => $field->renderAsSelect(),
 			};
 
-			$html = (new FormRenderer())->render($schema, $options);
+			$html = $this->draw($schema->resolve(), $options);
 
-			foreach ($expected as $needle) {
-				$this->assertStringContainsString($needle, $html);
-			}
+			$this->one($html, $selector);
 			$this->assertStringNotContainsString('<script', $html);
 		}
 	}
 
 	#[Test]
-	public function allow_adding_options_renders_a_datalist_combobox(): void
-	{
-		$schema = new Facade('booking');
-		$schema->addTextField('participant');
-
-		$options = new FormOptions();
-		$options->configureOptionsFor('participant')
-			->allowAddingOptions(['jordan' => 'Jordan Lee', 'sam' => 'Sam Okafor'], hint: 'Pick or add someone');
-
-		$html = (new FormRenderer())->render($schema, $options);
-
-		// one text input bound to a <datalist> of the suggestions; no JS
-		$this->assertMatchesRegularExpression('/<input[^>]*name="participant"[^>]*list="[^"]+"/', $html);
-		$this->assertStringContainsString('<datalist id="', $html);
-		$this->assertStringContainsString('<option value="jordan">Jordan Lee</option>', $html);
-		$this->assertStringContainsString('placeholder="Pick or add someone"', $html);
-		$this->assertStringNotContainsString('<script', $html);
-
-		// a brand-new typed value is accepted (free-text field)
-		$this->assertFalse($schema->validate(['participant' => 'Brand New Person'])->anyFailed());
-	}
-
-	#[Test]
 	public function an_enum_defaults_to_a_radio_group(): void
 	{
-		$schema = new Facade('signup');
-		$schema->addEnumField('plan', ['free', 'pro']);
+		$schema = $this->definition();
+		$schema->add($schema->createEnumField('plan', ['free', 'pro']));
 
-		$html = (new FormRenderer())->render($schema);
-
-		$this->assertStringContainsString('class="mf-radiogroup"', $html);
-		$this->assertStringContainsString('type="radio"', $html);
+		$this->assertCount(2, $this->all($this->draw($schema->resolve()), 'fieldset.mf-radiogroup input[type=radio]'));
 	}
 
 	#[Test]
-	public function a_dropdown_without_a_selection_prepends_an_invalid_placeholder_option(): void
+	public function an_enums_options_can_be_labelled(): void
 	{
-		$schema = new Facade('signup');
-		$schema->addEnumField('plan', ['free', 'pro']);
+		$schema = $this->definition();
+		$schema->add($schema->createEnumField('plan', ['free', 'pro']));
+
+		$options = new FormOptions();
+		$options->configureOptionsFor('plan')->renderAsDropdown()->labelOptions(['free' => 'Free plan', 'pro' => 'Pro plan']);
+
+		$this->assertSame(['Please select an option', 'Free plan', 'Pro plan'], $this->texts($this->draw($schema->resolve(), $options), 'option'));
+	}
+
+	#[Test]
+	public function a_dropdown_without_a_selection_prepends_a_placeholder_that_cannot_be_chosen(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createEnumField('plan', ['free', 'pro']));
 
 		$options = new FormOptions();
 		$options->configureOptionsFor('plan')->renderAsDropdown();
 
-		$html = (new FormRenderer())->render($schema, $options);
+		$html = $this->draw($schema->resolve(), $options);
 
-		$this->assertStringContainsString(
-			'<option value="" disabled selected hidden>Please select an option</option>',
-			$html,
-		);
-		// The placeholder is prepended before the real options.
+		$this->assertStringContainsString('<option value="" disabled selected hidden>Please select an option</option>', $html);
 		$this->assertStringContainsString('<option value="free">free</option>', $html);
 	}
 
 	#[Test]
-	public function a_dropdown_with_a_selected_value_renders_no_placeholder(): void
+	public function a_dropdown_with_a_selection_has_no_placeholder(): void
 	{
-		$schema = new Facade('signup');
-		$schema->addEnumField('plan', ['free', 'pro']);
-		$schema->input(['plan' => 'pro']); // simulate a prior selection surviving a round-trip
+		$schema = $this->definition();
+		$schema->add($schema->createEnumField('plan', ['free', 'pro']));
 
 		$options = new FormOptions();
 		$options->configureOptionsFor('plan')->renderAsDropdown();
 
-		$html = (new FormRenderer())->render($schema, $options);
+		$html = $this->draw($schema->resolve((object) ['plan' => 'pro']), $options);
 
 		$this->assertStringNotContainsString('Please select an option', $html);
 		$this->assertStringContainsString('<option value="pro" selected>pro</option>', $html);
 	}
 
 	#[Test]
-	public function a_dropdown_placeholder_text_can_be_customised_via_hint(): void
+	public function a_dropdown_placeholder_can_be_reworded_with_a_hint(): void
 	{
-		$schema = new Facade('signup');
-		$schema->addEnumField('plan', ['free', 'pro']);
+		$schema = $this->definition();
+		$schema->add($schema->createEnumField('plan', ['free', 'pro']));
 
 		$options = new FormOptions();
 		$options->configureOptionsFor('plan')->renderAsDropdown()->hint('Choose a plan');
 
-		$html = (new FormRenderer())->render($schema, $options);
-
-		$this->assertStringContainsString('>Choose a plan</option>', $html);
+		$this->assertStringContainsString('>Choose a plan</option>', $this->draw($schema->resolve(), $options));
 	}
 
 	#[Test]
-	public function hint_sets_the_placeholder_attribute_on_a_text_input(): void
+	public function a_hint_is_an_inputs_placeholder(): void
 	{
-		$schema = new Facade('contact');
-		$schema->addPhoneNumberField('phone');
+		$schema = $this->definition();
+		$schema->add($schema->createTextField('nickname'));
 
 		$options = new FormOptions();
-		$options->configureOptionsFor('phone')->hint('e.g. 0412 345 678');
+		$options->configureOptionsFor('nickname')->hint('What should we call you?');
 
-		$html = (new FormRenderer())->render($schema, $options);
-
-		$this->assertStringContainsString('placeholder="e.g. 0412 345 678"', $html);
+		$this->assertSame('What should we call you?', $this->one($this->draw($schema->resolve(), $options), 'input[name=nickname]')->getAttribute('placeholder'));
 	}
 
 	#[Test]
-	public function a_required_dropdown_left_unselected_fails_validation_and_shows_an_error(): void
+	public function allowing_new_options_draws_a_datalist_combobox(): void
 	{
-		$schema = new Facade('signup');
-		$schema->addEnumField('plan', ['free', 'pro']);
-
-		$result = $schema->validate(['plan' => '']); // empty submission for a required enum
+		$schema = $this->definition('booking');
+		$schema->add($schema->createTextField('participant'));
 
 		$options = new FormOptions();
-		$options->configureOptionsFor('plan')->renderAsDropdown();
+		$options->configureOptionsFor('participant')
+			->allowAddingOptions(['jordan' => 'Jordan Lee', 'sam' => 'Sam Okafor'], hint: 'Pick or add someone');
 
-		$html = (new FormRenderer())->render($schema, $options, $result);
+		$html = $this->draw($schema->resolve(), $options);
 
-		$this->assertStringContainsString('<div class="errors">', $html);
-		$this->assertStringContainsString('<p>Value must be one of the allowed options</p>', $html);
-		// The empty submission re-shows the placeholder (nothing is selected).
-		$this->assertStringContainsString('<option value="" disabled selected hidden>', $html);
+		$input = $this->one($html, 'input[name=participant]');
+		$this->assertSame('Pick or add someone', $input->getAttribute('placeholder'));
+		$this->one($html, 'datalist#' . $input->getAttribute('list'));
+		$this->assertStringContainsString('<option value="jordan">Jordan Lee</option>', $html);
+		$this->assertStringNotContainsString('<script', $html);
+	}
+
+	#[Test]
+	public function readonly_disabled_and_hidden_fields_are_taken_out_of_the_tab_order(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createTextField('a'), $schema->createTextField('b'), $schema->createTextField('c'));
+
+		$options = new FormOptions();
+		$options->configureOptionsFor('a')->readonly();
+		$options->configureOptionsFor('b')->disabled();
+		$options->configureOptionsFor('c')->hidden();
+
+		$html = $this->draw($schema->resolve(), $options);
+
+		$this->assertTrue($this->one($html, 'input[name=a]')->hasAttribute('readonly'));
+		$this->assertTrue($this->one($html, 'input[name=b]')->hasAttribute('disabled'));
+		$this->assertTrue($this->one($html, '[data-name=c]')->hasAttribute('hidden'));
+
+		foreach (['a', 'b', 'c'] as $name) {
+			$this->assertSame('-1', $this->one($html, "input[name={$name}]")->getAttribute('tabindex'));
+		}
+	}
+
+	/** A port can draw a type of its own, or draw a built-in one its own way. */
+	#[Test]
+	public function a_renderer_can_be_registered_for_a_type(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createUuidField('id'));
+
+		$renderer = new FormRenderer();
+		$renderer->registerFieldRenderer('uuid', static fn(View\Field $field, object $o): Element => new Element('output', ['name' => $o->input_name]));
+
+		$this->one($renderer->render($schema->resolve()), 'output[name=id]');
 	}
 }

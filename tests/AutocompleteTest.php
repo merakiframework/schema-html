@@ -3,12 +3,10 @@ declare(strict_types=1);
 
 namespace Meraki\Schema\Html;
 
-use Meraki\Schema\Facade;
-use PHPUnit\Framework\TestCase;
-use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
-use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
 
 /**
  * Autocomplete applies to every field, not just addresses: each type emits the semantic
@@ -18,120 +16,118 @@ use PHPUnit\Framework\Attributes\CoversClass;
 #[CoversClass(FormRenderer::class)]
 #[CoversClass(FormOptionResolver::class)]
 #[CoversClass(FieldOptions::class)]
-final class AutocompleteTest extends TestCase
+final class AutocompleteTest extends HtmlTestCase
 {
 	#[Test]
 	#[DataProvider('fieldsWithTokens')]
 	public function it_emits_the_semantic_token_for_a_field_type(string $method, string $expectedToken): void
 	{
-		$schema = new Facade('signup');
-		$schema->{$method}('subject');
+		$schema = $this->definition();
+		$schema->add($schema->{$method}('subject'));
 
-		$this->assertStringContainsString(
-			'autocomplete="' . $expectedToken . '"',
-			(new FormRenderer())->render($schema),
-		);
+		$this->assertSame($expectedToken, $this->one($this->draw($schema->resolve()), '[name=subject]')->getAttribute('autocomplete'));
 	}
 
 	public static function fieldsWithTokens(): array
 	{
 		return [
-			'email address' => ['addEmailAddressField', 'email'],
-			'phone number' => ['addPhoneNumberField', 'tel'],
-			'name' => ['addNameField', 'name'],
-			'uri' => ['addUriField', 'url'],
-			'password' => ['addPasswordField', 'current-password'],
-			'passphrase' => ['addPassphraseField', 'current-password'],
+			'email address' => ['createEmailAddressField', 'email'],
+			'name' => ['createNameField', 'name'],
+			'uri' => ['createUriField', 'url'],
+			'password' => ['createPasswordField', 'current-password'],
 		];
 	}
 
 	#[Test]
-	#[DataProvider('compositePartsWithTokens')]
-	public function it_emits_tokens_for_a_composites_parts(string $method, string $part, string $expectedToken): void
+	#[DataProvider('recordPartsWithTokens')]
+	public function it_emits_tokens_for_a_records_parts(string $method, string $part, string $expectedToken): void
 	{
-		$schema = new Facade('checkout');
-		$schema->{$method}('subject');
+		$schema = $this->definition();
+		$schema->add($method === 'createAddressField' ? $schema->createAddressField('subject', ['AU', 'NZ']) : $schema->{$method}('subject'));
 
-		$html = (new FormRenderer())->render($schema);
-
-		$this->assertMatchesRegularExpression(
-			'/name="subject\[' . preg_quote($part, '/') . '\]"[^>]*autocomplete="' . preg_quote($expectedToken, '/') . '"/',
-			$html,
-		);
+		$this->assertSame($expectedToken, $this->one($this->draw($schema->resolve()), "[name=\"subject[{$part}]\"]")->getAttribute('autocomplete'));
 	}
 
 	/**
-	 * A Field\Text means different things in different parents, so the token has to come
-	 * from the composite it sits in rather than from its own type.
+	 * A part's token says what it is within its record — a locality is `address-level2` — so
+	 * it comes from the record and the part rather than from any type of its own.
 	 */
-	public static function compositePartsWithTokens(): array
+	public static function recordPartsWithTokens(): array
 	{
 		return [
-			'address line 1' => ['addAddressField', 'line1', 'address-line1'],
-			'address line 2' => ['addAddressField', 'line2', 'address-line2'],
-			'address locality' => ['addAddressField', 'locality', 'address-level2'],
-			'address administrative area' => ['addAddressField', 'administrative_area', 'address-level1'],
-			'address postal code' => ['addAddressField', 'postal_code', 'postal-code'],
-			'address country' => ['addAddressField', 'country_code', 'country'],
-			'card number' => ['addCreditCardField', 'number', 'cc-number'],
-			'card holder' => ['addCreditCardField', 'holder', 'cc-name'],
-			'card expiry' => ['addCreditCardField', 'expiry', 'cc-exp'],
-			'card security code' => ['addCreditCardField', 'security_code', 'cc-csc'],
+			'street line 1' => ['createAddressField', 'street][0', 'address-line1'],
+			'street line 2' => ['createAddressField', 'street][1', 'address-line2'],
+			'dependent locality' => ['createAddressField', 'dependent_locality', 'address-level3'],
+			'locality' => ['createAddressField', 'locality', 'address-level2'],
+			'subdivision' => ['createAddressField', 'subdivision', 'address-level1'],
+			'postal code' => ['createAddressField', 'postal_code', 'postal-code'],
+			'country' => ['createAddressField', 'country', 'country'],
+			'card number' => ['createCreditCardField', 'number', 'cc-number'],
+			'card name' => ['createCreditCardField', 'name', 'cc-name'],
+			'card expiry' => ['createCreditCardField', 'expiry', 'cc-exp'],
+			'card security code' => ['createCreditCardField', 'security_code', 'cc-csc'],
+			'phone number' => ['createPhoneNumberField', 'number', 'tel'],
 		];
 	}
 
 	#[Test]
 	public function it_emits_nothing_for_a_field_with_no_meaningful_token(): void
 	{
-		$schema = new Facade('signup');
-		$schema->addTextField('nickname');
+		$schema = $this->definition();
+		$schema->add($schema->createTextField('nickname'));
 
-		$this->assertStringNotContainsString('autocomplete', (new FormRenderer())->render($schema));
+		$this->assertStringNotContainsString('autocomplete', $this->draw($schema->resolve()));
 	}
 
 	#[Test]
 	public function autofill_can_be_turned_off_for_a_field(): void
 	{
-		$schema = new Facade('signup');
-		$schema->addEmailAddressField('email');
+		$schema = $this->definition();
+		$schema->add($schema->createEmailAddressField('email'));
 
 		$options = new FormOptions();
 		$options->configureOptionsFor('email')->autocomplete(false);
 
-		$html = (new FormRenderer())->render($schema, $options);
-
-		$this->assertStringContainsString('autocomplete="off"', $html);
-		$this->assertStringNotContainsString('autocomplete="email"', $html);
+		$this->assertSame('off', $this->one($this->draw($schema->resolve(), $options), '[name=email]')->getAttribute('autocomplete'));
 	}
 
 	#[Test]
 	public function a_token_can_be_overridden(): void
 	{
-		$schema = new Facade('signup');
-		$schema->addPasswordField('password');
+		$schema = $this->definition();
+		$schema->add($schema->createPasswordField('password'));
 
 		$options = new FormOptions();
 		$options->configureOptionsFor('password')->autocomplete('new-password');
 
-		$html = (new FormRenderer())->render($schema, $options);
+		$this->assertSame('new-password', $this->one($this->draw($schema->resolve(), $options), '[name=password]')->getAttribute('autocomplete'));
+	}
 
-		$this->assertStringContainsString('autocomplete="new-password"', $html);
-		$this->assertStringNotContainsString('autocomplete="current-password"', $html);
+	#[Test]
+	public function a_parts_token_can_be_overridden(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createAddressField('delivery', ['AU']));
+
+		$options = new FormOptions();
+		$options->configureOptionsFor('delivery')->configureOptionsFor('postal_code')->autocomplete('shipping postal-code');
+
+		$this->assertSame('shipping postal-code', $this->one($this->draw($schema->resolve(), $options), '[name="delivery[postal_code]"]')->getAttribute('autocomplete'));
 	}
 
 	/** `none` was never a valid value for the attribute; `off` is. */
 	#[Test]
 	public function a_dropdown_does_not_emit_an_invalid_autocomplete_value(): void
 	{
-		$schema = new Facade('signup');
-		$schema->addEnumField('plan', ['free', 'pro']);
+		$schema = $this->definition();
+		$schema->add($schema->createEnumField('plan', ['free', 'pro']));
 
 		$options = new FormOptions();
 		$options->configureOptionsFor('plan')->renderAsDropdown();
 
-		$html = (new FormRenderer())->render($schema, $options);
+		$html = $this->draw($schema->resolve(), $options);
 
-		$this->assertStringContainsString('<select', $html);
+		$this->one($html, 'select');
 		$this->assertStringNotContainsString('autocomplete="none"', $html);
 	}
 }
