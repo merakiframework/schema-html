@@ -209,10 +209,7 @@ final class IgnoredStepTest extends HtmlTestCase
 		$this->one($html, '[data-name=email]');
 	}
 
-	/**
-	 * Rules run on what was submitted, so it is a rule that already holds with nothing answered
-	 * that leaves a step out from the start — not a prefill.
-	 */
+	/** A rule that already holds with nothing answered leaves a step out from the start. */
 	#[Test]
 	public function a_step_ignored_before_anything_is_answered_is_not_started_on_and_offers_no_way_back(): void
 	{
@@ -230,6 +227,22 @@ final class IgnoredStepTest extends HtmlTestCase
 
 		$this->assertSame('1', $this->stepOf($html));
 		$this->one($html, '[data-name=method]');
+		$this->assertNone($html, 'button[value=back]');
+	}
+
+	/** A rule sees a prefill as it would an answer, so a returning user's saved choice counts at once. */
+	#[Test]
+	public function a_step_a_prefill_leaves_nothing_to_ask_is_not_started_on(): void
+	{
+		$options = new FormOptions();
+		$options->group('By phone', ['phone']);
+		$options->group('How', ['method', 'notes']);
+		$options->group('By email', ['email']);
+
+		$html = $this->wizard($options)->start((object) ['method' => 'email']);
+
+		$this->assertSame('1', $this->stepOf($html));
+		$this->assertTrue($this->one($html, 'input[name=method][value=email]')->hasAttribute('checked'));
 		$this->assertNone($html, 'button[value=back]');
 	}
 
