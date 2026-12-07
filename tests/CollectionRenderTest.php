@@ -3,106 +3,136 @@ declare(strict_types=1);
 
 namespace Meraki\Schema\Html;
 
-use Meraki\Schema\Facade;
-use PHPUnit\Framework\TestCase;
-use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\Attributes\Group;
+use Meraki\Schema\Definition;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\Test;
 
+/**
+ * A collection's rows are keyed, and each row's fields are submitted as `name[key][field]`.
+ * Adding and removing a row is a round trip: the form is submitted with the action on the
+ * button, and {@see Submission} applies it.
+ */
 #[Group('html')]
 #[CoversClass(FormRenderer::class)]
 #[CoversClass(FormOptionResolver::class)]
-#[CoversClass(DialogView::class)]
-final class CollectionRenderTest extends TestCase
+final class CollectionRenderTest extends HtmlTestCase
 {
-	private function booking(): Facade
+	private function lessons(): Definition
 	{
-		$schema = new Facade('booking');
-		$schema->addCollectionField('lessons', function (Facade $item): void {
-			$item->addDateField('date');
-			$item->addTimeField('time');
-		});
+		$schema = $this->definition('booking');
+		$schema->add($schema->createCollectionField(
+			'lessons',
+			$schema->createDateField('date'),
+			$schema->createTimeField('time')->makeOptional(),
+		));
 
 		return $schema;
 	}
 
 	#[Test]
-	public function it_renders_existing_items_as_indexed_groups_with_remove_and_an_add_control(): void
+	public function it_draws_each_row_under_its_key_with_a_remove_button(): void
 	{
-		$schema = $this->booking();
-		$schema->input(['lessons' => [['date' => '2026-01-01', 'time' => '10:00:00']]]);
+		$html = $this->draw($this->lessons()->resolve((object) ['lessons' => ['first' => (object) ['date' => '2027-01-01', 'time' => '10:00']]]));
 
-		$html = (new FormRenderer())->render($schema);
-
-		$this->assertStringContainsString('class="collection"', $html);
-		// Existing item 0 with indexed input names and the prefilled value.
-		$this->assertStringContainsString('name="lessons[0][date]"', $html);
-		$this->assertStringContainsString('name="lessons[0][time]"', $html);
-		$this->assertStringContainsString('value="2026-01-01"', $html);
-		$this->assertStringContainsString('value="remove:lessons:0"', $html);
-		// A blank "add" row at the next index, plus the add action.
-		$this->assertStringContainsString('name="lessons[1][date]"', $html);
-		$this->assertStringContainsString('value="add:lessons"', $html);
+		$row = $this->one($html, 'fieldset.collection[data-name=lessons] .collection-item[data-key=first]');
+		$this->assertSame('2027-01-01', $this->one($html, 'input[name="lessons[first][date]"]')->getAttribute('value'));
+		$this->one($html, 'input[name="lessons[first][time]"]');
+		$this->assertSame('remove:lessons:first', $this->one($html, '[data-key=first] button[formnovalidate]')->getAttribute('value'));
+		$this->assertSame('collection-item', $row->getAttribute('class'));
 	}
 
 	#[Test]
-	public function items_added_in_a_dialog_are_shown_read_only_in_the_main_form(): void
+	public function a_blank_row_under_a_new_key_comes_with_an_add_button(): void
 	{
-		$schema = $this->booking();
-		$schema->input(['lessons' => [['date' => '2026-02-01', 'time' => '10:00:00']]]);
+		$html = $this->draw($this->lessons()->resolve((object) ['lessons' => ['row1' => (object) ['date' => '2027-01-01']]]));
 
+		$this->one($html, '.collection-add input[name="lessons[row2][date]"]');
+		$this->assertSame('add:lessons', $this->one($html, '.collection-add button')->getAttribute('value'));
+		$this->assertSame('__wizard[action]', $this->one($html, '.collection-add button')->getAttribute('name'));
+	}
+
+	#[Test]
+	public function an_empty_collection_draws_just_the_blank_row(): void
+	{
+		$html = $this->draw($this->lessons()->resolve());
+
+		$this->assertCount(1, $this->all($html, '.collection-item'));
+		$this->one($html, '.collection-add .collection-item input[name="lessons[row1][date]"]');
+	}
+
+	#[Test]
+	public function a_rows_fields_are_labelled_from_their_names(): void
+	{
+		$html = $this->draw($this->lessons()->resolve());
+
+		$this->assertSame(['Date', 'Time'], $this->texts($html, '.collection-add label'));
+	}
+
+	#[Test]
+	public function a_template_fields_options_apply_to_every_row(): void
+	{
 		$options = new FormOptions();
-		$options->configureOptionsFor('lessons')->addInDialog(trigger: 'Add a lesson', confirm: 'Add');
+		$options->configureOptionsFor('lessons')->configureOptionsFor('date')->label('Lesson date');
 
-		$html = (new FormRenderer())->render($schema, $options);
+		$html = $this->draw($this->lessons()->resolve((object) ['lessons' => ['first' => (object) ['date' => '2027-01-01']]]), $options);
 
-		[$beforeDialog, $insideDialog] = explode('<dialog', $html, 2);
-
-		// the added lesson reads as a view (value + hidden carry) in the MAIN form...
-		$this->assertStringContainsString('<span class="collection-value">Date: 2026-02-01</span>', $beforeDialog);
-		$this->assertStringContainsString('<input type="hidden" name="lessons[0][date]" value="2026-02-01">', $beforeDialog);
-		$this->assertStringContainsString('value="remove:lessons:0"', $beforeDialog);
-		// ...and is NOT an editable date input in the main form
-		$this->assertStringNotContainsString('type="date"', $beforeDialog);
-		// the editable blank add form (index 1) lives inside the dialog
-		$this->assertStringContainsString('name="lessons[1][date]"', $insideDialog);
+		$this->assertSame(['Lesson date', 'Lesson date'], $this->texts($html, '[data-type=date] label'));
 	}
 
 	#[Test]
-	public function the_add_form_can_be_shown_in_a_dialog(): void
+	public function a_new_row_can_inherit_values_from_the_first(): void
 	{
-		$schema = $this->booking();
-
 		$options = new FormOptions();
-		$options->configureOptionsFor('lessons')->addInDialog(trigger: 'Add a lesson', confirm: 'Add');
+		$options->configureOptionsFor('lessons')->inheritInNewItems('time');
 
-		$html = (new FormRenderer())->render($schema, $options);
+		$html = $this->draw($this->lessons()->resolve((object) ['lessons' => ['first' => (object) ['date' => '2027-01-01', 'time' => '10:00']]]), $options);
 
-		$this->assertStringContainsString('command="show-modal"', $html);
-		$this->assertStringContainsString('>Add a lesson</button>', $html);
-		// The dialog's confirm submits the add action.
-		$this->assertStringContainsString('value="add:lessons"', $html);
-		$this->assertStringContainsString('name="lessons[0][date]"', $html);
+		$this->assertSame('10:00', $this->one($html, 'input[name="lessons[row1][time]"]')->getAttribute('value'));
+		$this->assertFalse($this->one($html, 'input[name="lessons[row1][date]"]')->hasAttribute('value'));
 	}
 
 	#[Test]
-	public function items_can_contain_a_composite_sub_field_with_nested_input_names(): void
+	public function a_row_can_hold_a_record_with_doubly_nested_names(): void
 	{
-		$schema = new Facade('booking');
-		$schema->addCollectionField('lessons', function (Facade $item): void {
-			$item->addDateField('date');
-			$item->addAddressField('pickup');
-		})->minItems(1);
-		$schema->input(['lessons' => [['date' => '2026-01-01', 'pickup' => [
-			'line1' => '1 King St', 'locality' => 'Brisbane', 'administrative_area' => 'QLD', 'postal_code' => '4000', 'country_code' => 'AU',
-		]]]]);
+		$schema = $this->definition('booking');
+		$schema->add($schema->createCollectionField(
+			'lessons',
+			$schema->createDateField('date'),
+			$schema->createAddressField('pickup', ['AU']),
+		));
 
-		$html = (new FormRenderer())->render($schema);
+		$html = $this->draw($schema->resolve((object) ['lessons' => ['first' => (object) [
+			'date' => '2027-01-01',
+			'pickup' => (object) ['street' => ['1 King St'], 'locality' => 'Brisbane', 'subdivision' => 'AU-QLD', 'postal_code' => '4000', 'country' => 'AU'],
+		]]]));
 
-		// the per-item composite renders with doubly-nested names and the item's value
-		$this->assertStringContainsString('name="lessons[0][pickup][line1]"', $html);
-		$this->assertStringContainsString('value="Brisbane"', $html);
-		// and a blank next item keeps the same nesting
-		$this->assertStringContainsString('name="lessons[1][pickup][postal_code]"', $html);
+		$this->assertSame('1 King St', $this->one($html, 'input[name="lessons[first][pickup][street][0]"]')->getAttribute('value'));
+		$this->assertSame('Brisbane', $this->one($html, 'input[name="lessons[first][pickup][locality]"]')->getAttribute('value'));
+		$this->one($html, 'input[name="lessons[row1][pickup][postal_code]"]');
+		$this->one($html, 'input[type=hidden][name="lessons[row1][pickup][country]"][value=AU]');
+	}
+
+	/** A row's fields applied the same constraints as the blank row's will, so their limits carry over. */
+	#[Test]
+	public function the_blank_row_carries_the_limits_a_row_applied(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createCollectionField('guests', $schema->createNameField('full_name')));
+
+		$html = $this->draw($schema->resolve((object) ['guests' => ['ann' => (object) ['full_name' => 'Ann']]]));
+
+		$this->assertSame('255', $this->one($html, 'input[name="guests[row1][full_name]"]')->getAttribute('maxlength'));
+	}
+
+	#[Test]
+	public function a_collection_level_message_is_shown_on_the_collection(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createCollectionField('guests', $schema->createNameField('full_name'))->minCountOf(2));
+
+		$html = $this->draw($this->validated($schema, (object) ['guests' => ['ann' => (object) ['full_name' => 'Ann']]]));
+
+		$this->assertSame(['Add at least 2.'], $this->texts($html, '[data-name=guests] > .errors p'));
 	}
 }

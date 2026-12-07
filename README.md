@@ -1,108 +1,206 @@
 # meraki/schema-html
 
-Render a [`meraki/schema`](https://github.com/merakiframework/schema) as an HTML form.
+Draw an HTML form from a [`meraki/schema`](https://github.com/merakiframework/schema)
+resolution.
 
-Keeps HTML/form-rendering concerns out of the core schema domain. Reads only
-`meraki/schema`'s public API.
+The core says what a form *is* after rules have run: which fields apply, which are
+required, what limits each has, what was submitted and what failed. This library
+draws that as HTML and reads the browser's submission back. It decides nothing about
+the data: every limit, every requirement and every message comes from the resolution.
+
+> **2.0 is in progress.** This release draws single-page forms. Wizard steps, the
+> confirmation step and dialogs-per-group come next. 1.x is maintained on the
+> [`1.x`](https://github.com/merakiframework/schema-html/tree/1.x) branch.
 
 ## Usage
 
 ```php
-use Meraki\Schema\Facade;
-use Meraki\Schema\Html\FormRenderer;
+use Meraki\Schema\Definition;
 use Meraki\Schema\Html\FormOptions;
+use Meraki\Schema\Html\FormRenderer;
+use Meraki\Schema\Html\Input;
+use Meraki\Schema\Html\Submission;
 
-$schema = new Facade('signup');
-$schema->addNameField('full_name')->minLengthOf(1)->maxLengthOf(255);
-$schema->addEmailAddressField('email');
-$schema->addBooleanField('subscribe')->makeOptional();
+$schema = new Definition('Australia/Brisbane', 'signup');
+$schema->add(
+    $schema->createNameField('full_name'),
+    $schema->createEmailAddressField('email'),
+    $schema->createBooleanField('subscribe')->makeOptional(),
+);
 
-// Optional: configure the form + per-field UI
 $options = (new FormOptions())->postTo('/signup');
 $options->configure('email')->label('Your email address');
 
-$html = (new FormRenderer())->render($schema, $options);
+$renderer = new FormRenderer();
+
+// A blank form is a resolution with nothing submitted.
+echo $renderer->render($schema->resolve(), $options);
 ```
 
-Pass a validation result back in to surface inline error messages, against the
-individual fields that failed:
+On the way back, read the request against the form it came from, validate it, and draw
+the result. The same form comes back with what was submitted filled in and each message
+against the field, or the part of a field, that failed:
 
 ```php
-$result = $schema->validate($input);
+$submission = Submission::read(Input::fromGlobals(), $schema->resolve());
+$result = $schema->validate($submission->data, locale: 'en', messages: $wording);
 
-echo (new FormRenderer())->render($schema, $options, $result);
+if ($result->anyFailed()) {
+    echo $renderer->render($result, $options);
+}
 ```
+
+### What `render()` takes
+
+A `SchemaValidationResult`, the resolution document it serialises to
+(`json_decode(json_encode($result), true)`), or a `View\Form` already read from either.
+The document is the contract, so a form can be drawn from a resolution produced
+somewhere else (another process, another language's implementation of the core) without
+the definition that produced it. A document with the wrong `$schema` is refused with
+`View\UnreadableResolution`.
+
+`View\Form`, `View\Field`, `View\Constraint`, `View\Messages` and `View\Row` are the typed
+read model the renderer works from. They are public, so a host can draw something this
+library does not.
+
+### Rules
+
+Rules run in the core, on the server. A rule that makes a field optional or narrows its
+limits shows in the form the next time it is drawn, which is after the next submission.
+Nothing runs in the browser.
+
+## What comes from the resolution
+
+The form is drawn from what each field's entry says *after* rules ran, never from the
+definition alone:
+
+| From the resolution | Drawn as |
+|---|---|
+| a field that is not optional | `required` |
+| `minLength` / `maxLength` | `minlength` (only above 0) / `maxlength` |
+| a text field's `pattern` | `pattern`, when it is a plain `/…/` or `/…/u` expression |
+| a number's `minValue`, `maxValue`, `step`, `scale` | `min`, `max`, `step` (`1` for scale 0, `0.01` for 2, `any` with none) |
+| a date, time or slot's range and interval | `min`, `max`, `step` |
+| a boolean that must be accepted | `required` on the checkbox (otherwise never) |
+| a file's `allowedTypes` | `accept` |
+| a password's strength tier | `<meter class="mf-strength">` (the secret itself is never echoed) |
+| a part's own requirement | `required` on that part, only when the field is required too |
+| a part a country does not use | left out |
+| a single allowed country or currency | settled: hidden, and still submitted |
+| messages, whole or per part | `<div class="errors">` beside the field or part, with `aria-invalid` and `aria-describedby` |
+
+What was submitted is filled back in, except a password, a card number and a security
+code, which the resolution never carries.
+
+### Messages
+
+This library holds no wording. Messages are whatever the core produced, so give
+`validate()` a provider and a locale:
+
+```php
+use Meraki\Schema\Message\Mf2\Mf2Provider;
+
+$wording = Mf2Provider::fromPackage('meraki/schema-language-english');
+$result = $schema->validate($submission->data, locale: 'en-AU', messages: $wording);
+```
+
+Without one, each field that failed is still marked `aria-invalid`, with no sentences
+beside it.
 
 ## Form options
 
 `FormOptions` is a fluent builder producing the array the renderer consumes:
 
-- `postTo($url)` / `getFrom($url)` — form method + action.
-- `configure($name)` (or `configureOptionsFor($name)`) → `FieldOptions`:
+- `postTo($url)`, `putTo($url)`, `getFrom($url)`: the form's method and action. A
+  method other than GET or POST is sent as POST with a hidden `_method`.
+- `withCsrfProtection($provider)`: see below.
+- `group($title, $fieldNames)` with `asSinglePage()`, `asAccordion()` or `asDialogs()`:
+  fields drawn together in a fieldset, a `<details>` or a `<dialog>`. Fields no group
+  names are drawn after the groups.
+- `withoutDefaultStyles()`: leave out the small default dialog stylesheet and style
+  `.mf-dialog` yourself.
+- `configure($name)` (or `configureOptionsFor($name)`) returns `FieldOptions`:
   `label()`, `hint()`, `renderAs(Renderer)`, `renderAsDropdown()`,
-  `renderAsTextarea()`, `readonly()`, `disabled()`, `hidden()`,
-  `autocomplete()`, `labelOption($value, $label)` (Enum), and
-  `configureFor()` for composite sub-fields.
+  `renderAsRadioGroup()`, `renderAsButtonGroup()`, `renderAsSelect()`,
+  `renderAsTextarea()`, `allowAddingOptions()`, `readonly()`, `disabled()`, `hidden()`,
+  `autocomplete()`, `labelOption($value, $label)` / `labelOptions()` (enum),
+  `revealInline()`, `revealWithPopup()`, `revealWithDialog()`, `inheritInNewItems()`
+  (collection), and `configureFor($part)` for a part of a record.
+
+`Renderer::validFor($field)` lists the renderers a field's type allows.
 
 ### Autocomplete
 
-Every field emits the semantic `autocomplete` token a browser needs to autofill
-it — `email` for an email address, `tel` for a phone number, `cc-number` and
-`address-line1` for the relevant parts of a credit card or address — or nothing
-at all where no token is meaningful. A `Field\Text` gets its token from the
-composite it sits in, not from its own type.
+Every field emits the `autocomplete` token a browser needs to fill it in: `email` for
+an email address, `tel` for a phone number, `cc-number` and `address-line1` for those
+parts of a card or address, or nothing where no token means anything.
 
-`autocomplete(false)` emits `autocomplete="off"` for anything a browser should
-not remember; passing a token string overrides the default outright:
+`autocomplete(false)` emits `autocomplete="off"` for anything a browser should not
+remember; a token string replaces the default outright:
 
 ```php
 $options->configure('password')->autocomplete('new-password');
 $options->configure('one_time_code')->autocomplete(false);
 ```
 
+## Records
+
+An address, a phone number, an amount of money and a card are records: one field with
+parts, drawn as a `<fieldset>` with a control per part and submitted as `name[part]`.
+A phone number or an amount of money whose field allows exactly one country or currency
+is drawn as one control: one `tel` input, or one amount input with the currency beside
+it.
+
 ### Addresses
 
-`Field\Address` gets a dedicated renderer that reads the countries the field
-allows and asks `commerceguys/addressing` how they describe an address. The core
-library deliberately holds none of this — what a country calls the thing in the
-`administrative_area` box is presentation, useless to a JSON serializer — so
-`AddressVocabulary` owns it here.
+What a country calls the thing in the `subdivision` box is presentation, so the
+resolution does not carry it. `AddressVocabulary` asks `commerceguys/addressing`, and
+asks the core which parts a country uses, so the two cannot disagree.
 
-- **Labels follow the country** when exactly one is allowed: Australia gets
-  "Suburb" and "State", Japan "Prefecture", the US "City" and "ZIP Code". With
-  several allowed, the label generalises ("Administrative Area") and the hint
-  carries the alternatives ("State or province").
-- **Dropdowns show names, submit codes** — "Queensland" for `QLD`, "Australia"
-  for `AU`. The administrative area is only a dropdown when one country is
-  allowed; with several, which subdivisions are valid depends on the country
-  chosen, so it stays a text input and the server checks it.
-- **Settled and unused parts are hidden.** A single allowed country settles
-  `country_code`, which is hidden but still submitted so the address never
-  serializes without it. Parts no allowed country uses are hidden too — Singapore
-  has no administrative area, Hong Kong no postal code.
-- **`pattern` and `inputmode`** are set on the postal code for a single allowed
-  country. `inputmode="numeric"` only where the postal code really is digits-only:
-  a numeric keyboard cannot type Canada's `K1A 0B1` or an Irish eircode.
+- **Labels follow the country** when exactly one is allowed: Australia gets "Suburb"
+  and "State", Japan "Prefecture", the US "City" and "ZIP Code". With several allowed,
+  the label is neutral ("Administrative Area") and the hint lists the alternatives
+  ("State or province").
+- **Dropdowns show names and submit codes**: "Queensland" for `AU-QLD`, "Australia" for
+  `AU`. The subdivision is a dropdown only when the country is settled; otherwise which
+  subdivisions are valid depends on the country chosen, so it stays a text input and the
+  core checks it.
+- **Unused parts are left out.** Singapore has no subdivision, Hong Kong no postal
+  code. Once a country has been submitted, the resolution says which parts it uses.
+- **The street is up to `streetLineLimit` lines** (3 by default), labelled "Street
+  address", "Apartment, unit, etc." and "Address line 3".
+- **`pattern` and `inputmode`** come from the postal code format for the country.
+  `inputmode="numeric"` is set only where the code really is digits: a numeric keyboard
+  cannot type Canada's `K1A 0B1` or an Irish eircode.
 
-`Renderer` enumerates the allowed input renderers and validates them per field
-type via `Renderer::validFor($field)`.
+## Collections
 
-Elements are built with a small internal `Element` class that maps native PHP
-attribute values to HTML — `true` → bare attribute, `false`/`null` → omitted,
-scalars → escaped `name="value"`.
+A collection is drawn as one row per item, each with a Remove button, then a blank row
+and an Add button. Rows are named `name[key][field]`, with the core's row keys; a new
+row gets the first free `rowN`.
+
+Both buttons submit the form. `Submission` applies a Remove, and says when the user
+changed a collection rather than submitting, so the form can be drawn again without
+covering the half-finished rest of it in messages:
+
+```php
+$result = $submission->changesACollection()
+    ? $schema->resolve($submission->data)
+    : $schema->validate($submission->data, locale: 'en', messages: $wording);
+
+echo $renderer->render($result, $options);
+```
 
 ## Request input
 
-`Input` normalizes request data so it can be fed straight back to the schema,
-smoothing over PHP's quirks:
+`Input` normalises request data, smoothing over PHP's quirks:
 
-- a present-but-unfilled field arrives as `''` → normalized to `null` (presence
-  is still recoverable via `has()`);
-- a checked checkbox submits `'on'` → normalized to `true`;
-- uploaded files are merged in by input name as `{ name, type, size }` metadata
-  (ready for the `File` field);
-- nested names like `price[amount]` are accessible via chained `get()`,
-  `ArrayAccess`, or object access.
+- a present but unfilled field arrives as `''` and becomes `null` (presence is still
+  recoverable with `has()`);
+- a ticked checkbox submits `'on'` and becomes `true`;
+- uploaded files are merged in by input name as `{ name, type, size }`;
+- nested names like `price[amount]` are reachable with chained `get()`, `ArrayAccess`
+  or object access.
 
 ```php
 use Meraki\Schema\Html\Input;
@@ -110,21 +208,25 @@ use Meraki\Schema\Html\Input;
 $input = Input::fromGlobals();                 // $_POST + $_FILES
 $input = Input::fromPsrRequest($request);      // PSR-7 parsed body + uploads
 $input = new Input([...]);                     // already-merged array (tests)
-
-$input->get('email');                          // null if absent or empty
-$input->get('subscribe', false);              // true when checked
-$input->get('price', [])->get('amount');      // chained nested access
-$input->has('email');                          // presence (true even if empty)
-
-$result = $schema->validate($input->toArray());
 ```
 
-`Input` is read-only.
+`Submission::read($input, $form)` then turns it into what `validate()` takes, reading
+it against the form so it knows what shape each field takes:
+
+- a record becomes an object of the parts filled in, and a record with nothing but its
+  settled parts was left out;
+- a collection becomes its rows keyed by row key, without the blank one;
+- a checkbox the form drew that sent nothing is `false`;
+- anything the form did not draw (a CSRF token, `_method`, a field someone added in
+  devtools) is not passed on.
+
+A value of the wrong shape is passed on for the core to refuse, so the user hears the
+core's message about it.
 
 ## CSRF protection
 
-Off by default. `withCsrfProtection()` renders a hidden token into the form — for
-both single-page forms and the wizard, since both open the form the same way:
+Off by default. `withCsrfProtection()` draws a hidden token into the form (never into a
+GET form, where it would end up in the URL):
 
 ```php
 use Meraki\Schema\Html\Csrf\SynchroniserToken;
@@ -139,81 +241,76 @@ $options = (new FormOptions())
 
 Two providers ship with the library:
 
-- **`SynchroniserToken`** — a random token held in `Storage` (the same
-  abstraction the wizard's `SessionStore` uses) and mirrored into the form. Use
-  it whenever you have a session. `issue()` is idempotent, so re-rendering never
-  invalidates a token another tab is holding; call `rotate()` after a login or
+- **`SynchroniserToken`**: a random token held in `Storage` and mirrored into the form.
+  Use it whenever you have a session. `issue()` is idempotent, so drawing the form again
+  never invalidates a token another tab is holding; call `rotate()` after a login or
   other privilege change.
-- **`SignedToken`** — an expiring HMAC-signed token verified by recomputing the
-  signature, so nothing is stored server-side. Pairs with `HiddenFieldStore`,
-  which also runs the wizard without a session.
+- **`SignedToken`**: an expiring HMAC-signed token verified by recomputing the
+  signature, so nothing is stored server-side.
 
   ```php
   new SignedToken(new Signer($secret), binding: session_id(), ttl: 7200);
   ```
 
-  The `binding` is required, and it is what makes the token CSRF protection
-  rather than a formality: it must be a per-visitor value an attacker can
-  neither read nor set (`session_id()`, or a random value in a `SameSite=Lax`,
-  `HttpOnly` cookie). Without one, every visitor gets a validly-signed token and
-  an attacker simply uses their own.
+  The `binding` is required, and it is what makes the token CSRF protection rather than
+  a formality: it must be a per-visitor value an attacker can neither read nor set
+  (`session_id()`, or a random value in a `SameSite=Lax`, `HttpOnly` cookie). Without
+  one, every visitor gets a validly signed token and an attacker simply uses their own.
 
-Hosts that already have CSRF machinery should implement `Csrf\TokenProvider`
-over it and pass that instead.
+Hosts that already have CSRF machinery should implement `Csrf\TokenProvider` over it and
+pass that instead.
 
-**Verifying.** The wizard verifies for you — `Wizard\Form::handle()` throws
-`Csrf\TokenMismatch` before the submission reaches the state store, the schema,
-or your completion handler. Single-page forms have no request side in this
-library, so verify them yourself before validating:
+**Verifying** is the host's job, before anything else touches the request:
 
 ```php
 $options->csrf?->verify($_POST);          // throws Csrf\TokenMismatch
-$result = $schema->validate($input->toArray());
+$submission = Submission::read(Input::fromGlobals(), $schema->resolve());
 ```
 
-`TokenMismatch` is an exception rather than a validation failure because it is
-not user-correctable: answer 403 (or 419), don't re-render the form.
+`TokenMismatch` is an exception rather than a validation failure because it is not
+user-correctable: answer 403 (or 419), don't draw the form again.
 
-### Signing carried wizard state
+## Upgrading from 1.x
 
-`HiddenFieldStore` re-emits every prior answer as a hidden input, and nothing
-stops the client rewriting one on a later round-trip to get past validation a
-step already applied. `SignedHiddenFieldStore` wraps it and signs the carried
-names and values, throwing `Wizard\StateTampered` if either changed:
-
-```php
-$store = new SignedHiddenFieldStore(new Signer($secret));
-$form = new Wizard\Form($schema, $options, $store);
-```
-
-This closes *tampering*, not *disclosure* — the answers are still readable in
-the page source. Use `SessionStore` when they must not reach the client at all.
+- `render()` takes a resolution (`$schema->resolve()` or a validation result), not a
+  schema plus an optional result.
+- `ValidationMessages` and `ValidationMessageProvider` are gone. Messages come from the
+  core's message provider, through the resolution.
+- Rule behaviours (`ConditionUiBehaviour`, `HideOptionalFieldsResolvedByRules`) are
+  gone. Rules run in the core and the form shows what they decided.
+- Fields are keyed by the core's 2.0 type and part names: `subdivision` rather than
+  `administrative_area`, `street` lines rather than `line1`/`line2`, and ISO 3166-2
+  subdivision codes.
+- Pass `Submission::read(...)->data` to `validate()`, not `Input::toArray()`.
+- Fields no group names are now drawn; 1.x left them out.
+- An enum's option labels are escaped; 1.x wrote them into the page as raw HTML.
+- The wizard (`Wizard\Form`, steps, confirmation) is not in this release. Its storage
+  and signing classes remain for the release that brings it back.
 
 ## Examples
 
-Runnable scripts live in [`examples/`](examples/) — each writes HTML to stdout,
-so redirect it to a file to open in a browser:
+Runnable scripts live in [`examples/`](examples/):
 
-- [`render.php`](examples/render.php) — a form, then the same form re-rendered
-  with inline validation errors.
-- [`booking.php`](examples/booking.php) — a repeatable collection of items.
-- [`multi-step.php`](examples/multi-step.php) — the wizard, split across steps.
-- [`csrf.php`](examples/csrf.php) — a token-protected form and the verify-on-POST
-  branch. Serve it (`php -S localhost:8000 -t examples`) rather than redirecting,
-  since it needs a session and a real submission.
+- [`render.php`](examples/render.php): a blank form, then the same form drawn from a
+  validation result. It writes HTML to stdout, so redirect it to a file to open it.
+- [`csrf.php`](examples/csrf.php): a token-protected form and the verify-on-POST
+  branch. Serve it (`php -S localhost:8000 -t examples`), since it needs a session and
+  a real submission.
 
 ## Local development
 
-`composer.json` links the sibling `../schema` checkout via a Composer path
-repository, so local changes to `meraki/schema` are picked up immediately. This
-needs `"minimum-stability": "dev"`, because the linked checkout resolves as
-`dev-main` (aliased to `1.13.x-dev` by the core's `extra.branch-alias`).
+`composer.json` links a sibling `../schema` checkout through a Composer path repository,
+so local changes to `meraki/schema` are picked up at once. This needs
+`"minimum-stability": "dev"`, because the linked checkout resolves as `dev-main`
+(aliased to `2.0.x-dev` by the core's `extra.branch-alias`).
 
-The url is written as a glob (`../{schema}`) on purpose. A plain `../schema`
-makes `composer update` fail outright when the sibling checkout is not there,
-which would break CI; a glob that matches nothing is simply skipped, so Composer
-falls back to the VCS repository below it and resolves `meraki/schema` from
-GitHub as before.
+The url is written as a glob (`../{schema}`) on purpose. A plain `../schema` makes
+`composer update` fail outright when the sibling checkout is not there, which would
+break CI; a glob that matches nothing is skipped, so Composer falls back to the VCS
+repository below it and resolves `meraki/schema` from GitHub.
+
+Commit a `composer.lock` resolved *without* the sibling checkout, or it will point at
+`../schema` and fail to install anywhere else.
 
 ```
 composer install

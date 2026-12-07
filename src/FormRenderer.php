@@ -3,106 +3,177 @@ declare(strict_types=1);
 
 namespace Meraki\Schema\Html;
 
-use Meraki\Schema\Facade;
-use Meraki\Schema\Field;
-use Meraki\Schema\Field\Composite as CompositeField;
-use Meraki\Schema\Field\CompositeValidationResult;
-use Meraki\Schema\Scope;
-use Meraki\Schema\Rule\Outcome;
-use Meraki\Schema\Rule\Outcome\MakeOptional;
-use Meraki\Schema\Rule\Outcome\_Require;
+use DateInterval;
+use DateTimeImmutable;
+use Meraki\Schema\Field\Password\Strength;
 use Meraki\Schema\SchemaValidationResult;
-use Meraki\Schema\ValidationResult;
+use RuntimeException;
 
 /**
- * Renders a schema as an HTML <form>. Option resolution/defaults live in
- * {@see FormOptionResolver} and validation copy in {@see ValidationMessages};
- * elements are built with {@see Element} so attribute types (booleans, null)
- * are handled natively.
+ * Draws a resolution as an HTML `<form>`.
+ *
+ * Everything about the form at this moment comes from the resolution: which fields are
+ * required once the rules have run, what was given, the limits each constraint applied, and
+ * the messages to show — already in the user's language. The renderer decides only how that
+ * looks. It holds no rule logic, so a field a rule changes is redrawn on the next round trip.
+ *
+ * Option resolution and defaults live in {@see FormOptionResolver}, address terms in
+ * {@see AddressVocabulary}; elements are built with {@see Element}, so attribute types
+ * (booleans, null) are handled natively and every value is escaped.
  */
 class FormRenderer
 {
-	/** @var array<class-string, callable(Field, object): Element> */
+	/** @var array<string, callable(View\Field, object): Element> */
 	private array $fieldRenderers = [];
 
-	/**
-	 * Per-render lookup of field (full) name => that field's validation result,
-	 * populated for the duration of a single render() call. Lets wrap() surface
-	 * inline errors without the field having to store its own result.
-	 *
-	 * @var array<string, ValidationResult>
-	 */
-	private array $fieldResults = [];
-
-	/**
-	 * Per-render state for condition UI behaviours, populated by render():
-	 * the schema, the active behaviours, the current data, and the fields that
-	 * a currently-matching rule made optional / required.
-	 */
-	private Facade $schema;
-
-	/** @var list<ConditionUiBehaviour> */
-	private array $behaviours = [];
-
-	/** @var array<string, mixed> */
-	private array $ruleData = [];
-
-	/** @var array{optional: array<string, true>, required: array<string, true>} */
-	private array $ruleEffects = ['optional' => [], 'required' => []];
-
-	/** Whether a dialog was emitted this render (drives default-stylesheet inclusion). */
+	/** Whether a dialog, disclosure or customisable select was emitted this render. */
 	private bool $emittedStyledWidget = false;
 
 	public function __construct(
-		private readonly ValidationMessageProvider $validationMessageProvider = new ValidationMessages(),
 		private readonly FormOptionResolver $optionResolver = new FormOptionResolver(),
 		private readonly AddressVocabulary $addressVocabulary = new AddressVocabulary(),
 	) {
 		$this->registerDefaultFieldRenderers();
 	}
 
-	public function render(Facade $schema, ?FormOptions $options = null, ?SchemaValidationResult $result = null): string
+	/**
+	 * @param SchemaValidationResult|array<string, mixed>|View\Form $resolution a result from
+	 *        `resolve()` or `validate()`, its decoded document, or a form already read
+	 * @throws View\UnreadableResolution if a document is not a v1 resolution
+	 */
+	public function render(SchemaValidationResult|array|View\Form $resolution, ?FormOptions $options = null): string
 	{
+		$form = View\Form::of($resolution);
 		$options ??= new FormOptions();
-		$form = $this->startForm($schema, $options);
+		$this->emittedStyledWidget = false;
 
-		if ($options->groups !== [] && $options->flow === 'single-page') {
-			$this->renderGroupedInto($form, $schema, $options, $result);
+		$element = $this->startForm($form, $options);
+
+		if ($options->groups !== []) {
+			$this->renderGroupedInto($element, $form, $options);
 		} else {
-			foreach ($this->renderFieldsFor($schema, $schema->fields, $options, $result) as $element) {
-				$form->append($element);
+			foreach ($form->fields as $field) {
+				$element->append($this->renderField($field, $options->fields[$field->name] ?? []));
 			}
 		}
 
-		$form->append(new Element('button', ['type' => 'submit'])->setText('Submit'));
+		$element->append((new Element('button', ['type' => 'submit']))->setText('Submit'));
 
-		return $this->withDialogStyles((string) $form, $schema, $options);
+		return $this->withDialogStyles((string) $element, $form, $options);
 	}
 
 	/**
-	 * Single-page grouped rendering: every group on one page, wrapped per its
-	 * {@see Wizard\Container} (fieldset / details / dialog), submitting together.
+	 * Draws fields of a type this library does not know, or draws a known type another way.
+	 * The callable is given the field and its resolved options (`id`, `label`, `input_name`
+	 * and the rest) and returns the element to put in the form.
+	 *
+	 * @param callable(View\Field, object): Element $renderer
 	 */
-	private function renderGroupedInto(Element $form, Facade $schema, FormOptions $options, ?SchemaValidationResult $result): void
+	public function registerFieldRenderer(string $type, callable $renderer): void
 	{
-		$this->prepareRenderState($schema, $options, $result);
+		$this->fieldRenderers[$type] = $renderer;
+	}
 
-		$byName = [];
+	/**
+	 * Opens the `<form>` element (id, method, action, multipart encoding when a file is asked
+	 * for, the hidden `_method` for methods HTML cannot send, and the CSRF token) without any
+	 * fields.
+	 */
+	public function startForm(View\Form $form, FormOptions $options): Element
+	{
+		$element = new Element('form', [
+			'id' => $form->name,
+			// The round trip is the validation: the server's messages are the ones shown, so the
+			// browser's own bubbles would only ever contradict them.
+			'novalidate' => true,
+			'action' => $options->action,
+			// HTML forms only send GET and POST; anything else tunnels through POST with `_method`.
+			'method' => $options->method !== 'get' ? 'post' : 'get',
+		]);
 
-		foreach ($schema->fields as $field) {
-			$byName[$field->name->value] = $field;
+		if ($form->hasFileField()) {
+			$element->setAttribute('enctype', 'multipart/form-data');
 		}
 
+		if ($options->method !== 'post' && $options->method !== 'get') {
+			$element->append(new Element('input', ['type' => 'hidden', 'name' => '_method', 'value' => $options->method]));
+		}
+
+		// GET forms are excluded: the token would land in the query string, leaking through
+		// Referer headers, logs and history, and a GET should not be changing state anyway.
+		if ($options->csrf !== null && $options->method !== 'get') {
+			$element->append($options->csrf->hiddenInput());
+		}
+
+		return $element;
+	}
+
+	/**
+	 * Prepends the scoped default stylesheet when a dialog, disclosure or customisable select
+	 * was emitted and the default styles are enabled.
+	 */
+	public function withDialogStyles(string $html, View\Form $form, FormOptions $options): string
+	{
+		return $options->defaultStyles && $this->emittedStyledWidget ? DialogStyles::for($form->name) . $html : $html;
+	}
+
+	/** The label a field is drawn with: its type's default, or the one configured. */
+	public function labelFor(View\Field $field, FormOptions $options): string
+	{
+		return $this->optionResolver->resolve($field, $options->fields[$field->name] ?? [])->label;
+	}
+
+	private function registerDefaultFieldRenderers(): void
+	{
+		$this->registerFieldRenderer('address', $this->renderAddressField(...));
+		$this->registerFieldRenderer('boolean', $this->renderBooleanField(...));
+		$this->registerFieldRenderer('collection', $this->renderCollectionField(...));
+		$this->registerFieldRenderer('credit-card', $this->renderCreditCardField(...));
+		$this->registerFieldRenderer('date', $this->renderTemporalField(...));
+		$this->registerFieldRenderer('date-time', $this->renderTemporalField(...));
+		$this->registerFieldRenderer('duration', $this->renderInputField(...));
+		$this->registerFieldRenderer('email-address', $this->renderInputField(...));
+		$this->registerFieldRenderer('enum', $this->renderEnumField(...));
+		$this->registerFieldRenderer('file', $this->renderFileField(...));
+		$this->registerFieldRenderer('money', $this->renderMoneyField(...));
+		$this->registerFieldRenderer('name', $this->renderInputField(...));
+		$this->registerFieldRenderer('number', $this->renderNumberField(...));
+		$this->registerFieldRenderer('password', $this->renderInputField(...));
+		$this->registerFieldRenderer('phone-number', $this->renderPhoneNumberField(...));
+		$this->registerFieldRenderer('slot', $this->renderTemporalField(...));
+		$this->registerFieldRenderer('text', $this->renderTextField(...));
+		$this->registerFieldRenderer('time', $this->renderTemporalField(...));
+		$this->registerFieldRenderer('uri', $this->renderInputField(...));
+		$this->registerFieldRenderer('uuid', $this->renderInputField(...));
+	}
+
+	/**
+	 * Every group in order, each wrapped per its {@see Wizard\Container}, then any field no
+	 * group names — left out, it would never be submitted.
+	 */
+	private function renderGroupedInto(Element $element, View\Form $form, FormOptions $options): void
+	{
+		$grouped = [];
+
 		foreach ($options->groups as $index => $group) {
-			$groupFields = [];
+			$elements = [];
 
 			foreach ($group->fieldNames as $name) {
-				if (isset($byName[$name])) {
-					$groupFields[] = $byName[$name];
+				$field = $form->field($name);
+
+				if ($field !== null) {
+					$elements[] = $this->renderField($field, $options->fields[$name] ?? []);
+					$grouped[$name] = true;
 				}
 			}
 
-			$form->append($this->wrapGroup($group, $index, $options, $this->renderFieldList($groupFields, $options)));
+			$element->append($this->wrapGroup($group, $index, $options, $elements));
+		}
+
+		foreach ($form->fields as $field) {
+			if (!isset($grouped[$field->name])) {
+				$element->append($this->renderField($field, $options->fields[$field->name] ?? []));
+			}
 		}
 	}
 
@@ -128,13 +199,8 @@ class FormRenderer
 
 		if ($container === Wizard\Container::Details) {
 			$this->emittedStyledWidget = true;
-			$details = new Element('details', ['class' => 'mf-group']);
-
-			if ($group->open) {
-				$details->setAttribute('open', true);
-			}
-
-			$details->append(new Element('summary')->setText($group->title));
+			$details = new Element('details', ['class' => 'mf-group', 'open' => $group->open]);
+			$details->append((new Element('summary'))->setText($group->title));
 
 			foreach ($elements as $element) {
 				$details->append($element);
@@ -143,7 +209,7 @@ class FormRenderer
 			return $details;
 		}
 
-		$fieldset = (new Element('fieldset', ['class' => 'mf-group']))->append(new Element('legend')->setText($group->title));
+		$fieldset = (new Element('fieldset', ['class' => 'mf-group']))->append((new Element('legend'))->setText($group->title));
 
 		foreach ($elements as $element) {
 			$fieldset->append($element);
@@ -153,176 +219,58 @@ class FormRenderer
 	}
 
 	/**
-	 * Prepends the scoped default dialog stylesheet when a dialog was emitted and the
-	 * default styles are enabled. Shared with multi-step rendering.
+	 * @param array<string, mixed> $options the caller's options for this field
 	 */
-	public function withDialogStyles(string $html, Facade $schema, FormOptions $options): string
+	private function renderField(View\Field $field, array $options, ?string $inputName = null, ?string $path = null): Element
 	{
-		if ($options->defaultStyles && $this->emittedStyledWidget) {
-			return DialogStyles::for((string) $schema->name) . $html;
+		$renderer = $this->fieldRenderers[$field->type]
+			?? throw new RuntimeException("No renderer registered for field type: {$field->type}");
+
+		if ($inputName !== null) {
+			$options['input_name'] = $inputName;
+			$options['path'] = $path ?? $inputName;
 		}
 
-		return $html;
-	}
-
-	public function emittedStyledWidget(): bool
-	{
-		return $this->emittedStyledWidget;
-	}
-
-	/**
-	 * The resolved display label for a field (type default + any configured label),
-	 * used by multi-step review summaries so they show labels, not field names.
-	 */
-	public function labelFor(Field $field, FormOptions $options): string
-	{
-		return $this->optionResolver->resolve($field, $options->fields[$field->name->value] ?? [])->label;
-	}
-
-	/**
-	 * Opens the <form> element (id/method/action, multipart enctype when a file
-	 * field is present, and the hidden _method field for non-POST methods) without
-	 * any fields. Exposed so multi-step rendering can reuse the same form shell.
-	 */
-	public function startForm(Facade $schema, FormOptions $options): Element
-	{
-		$form = new Element('form', [
-			'id' => (string) $schema->name,
-			'novalidate' => true,
-			'action' => $options->action,
-			'method' => $options->method !== 'get' ? 'post' : 'get', // HTML forms only support GET and POST, so we use POST with a hidden _method field for PUT, PATCH, DELETE, etc.
-		]);
-
-		if ($this->hasFileField($schema)) {
-			$form->setAttribute('enctype', 'multipart/form-data');
-		}
-
-		if ($options->method !== 'post') {
-			$form->append(new Element('input', [
-				'type' => 'hidden',
-				'name' => '_method',
-				'value' => $options->method,
-			]));
-		}
-
-		// GET forms are excluded: the token would land in the query string, leaking
-		// through Referer headers, logs and history, and a GET should not be changing
-		// state in the first place.
-		if ($options->csrf !== null && $options->method !== 'get') {
-			$form->append($options->csrf->hiddenInput());
-		}
-
-		return $form;
-	}
-
-	/**
-	 * Renders the given fields (a subset of the schema's fields) to elements, after
-	 * preparing per-render state (validation results and the rule-driven UI
-	 * behaviours). Used by both the single-shot render() and multi-step rendering.
-	 *
-	 * @param iterable<Field> $fields
-	 * @return list<Element>
-	 */
-	public function renderFieldsFor(Facade $schema, iterable $fields, FormOptions $options, ?SchemaValidationResult $result = null): array
-	{
-		$this->prepareRenderState($schema, $options, $result);
-
-		return $this->renderFieldList($fields, $options);
-	}
-
-	/**
-	 * Renders fields to elements without (re)preparing render state — for callers that
-	 * prepare once and render several field subsets (e.g. single-page groups).
-	 *
-	 * @param iterable<Field> $fields
-	 * @return list<Element>
-	 */
-	private function renderFieldList(iterable $fields, FormOptions $options): array
-	{
-		$elements = [];
-
-		foreach ($fields as $field) {
-			$elements[] = $this->renderField($field, $options->fields[$field->name->value] ?? []);
-		}
-
-		return $elements;
-	}
-
-	private function prepareRenderState(Facade $schema, FormOptions $options, ?SchemaValidationResult $result): void
-	{
-		$this->fieldResults = $this->indexResults($result);
-		$this->schema = $schema;
-		$this->emittedStyledWidget = false;
-		$this->behaviours = $options->behaviours;
-		[$this->ruleData, $this->ruleEffects] = $this->behaviours === []
-			? [[], ['optional' => [], 'required' => []]]
-			: $this->deriveRuleEffects($schema);
-	}
-
-	/**
-	 * @param callable(Field, object): Element $renderer
-	 */
-	public function registerFieldRenderer(string $fqcn, callable $renderer): void
-	{
-		$this->fieldRenderers[$fqcn] = $renderer;
-	}
-
-	private function registerDefaultFieldRenderers(): void
-	{
-		$this->registerFieldRenderer(Field\Address::class,      $this->renderAddressField(...));
-		$this->registerFieldRenderer(Field\Boolean::class,      $this->renderBooleanField(...));
-		$this->registerFieldRenderer(Field\Collection::class,   $this->renderCollectionField(...));
-		$this->registerFieldRenderer(Field\Composite::class,    $this->renderCompositeField(...));
-		$this->registerFieldRenderer(Field\CreditCard::class,   $this->renderCompositeField(...));
-		$this->registerFieldRenderer(Field\Date::class,         $this->renderInputField(...));
-		$this->registerFieldRenderer(Field\DateTime::class,     $this->renderInputField(...));
-		$this->registerFieldRenderer(Field\Duration::class,     $this->renderInputField(...));
-		$this->registerFieldRenderer(Field\EmailAddress::class, $this->renderInputField(...));
-		$this->registerFieldRenderer(Field\Enum::class,         $this->renderEnumField(...));
-		$this->registerFieldRenderer(Field\File::class,         $this->renderInputField(...));
-		$this->registerFieldRenderer(Field\Money::class,        $this->renderCompositeField(...));
-		$this->registerFieldRenderer(Field\Name::class,         $this->renderInputField(...));
-		$this->registerFieldRenderer(Field\Number::class,       $this->renderInputField(...));
-		$this->registerFieldRenderer(Field\Passphrase::class,   $this->renderInputField(...));
-		$this->registerFieldRenderer(Field\Password::class,     $this->renderInputField(...));
-		$this->registerFieldRenderer(Field\PhoneNumber::class,  $this->renderInputField(...));
-		$this->registerFieldRenderer(Field\Text::class,         $this->renderTextField(...));
-		$this->registerFieldRenderer(Field\Time::class,         $this->renderInputField(...));
-		$this->registerFieldRenderer(Field\Uri::class,          $this->renderInputField(...));
-		$this->registerFieldRenderer(Field\Uuid::class,         $this->renderInputField(...));
-		$this->registerFieldRenderer(Field\Variant::class,      $this->renderInputField(...));
-	}
-
-	private function renderField(Field $field, array $options = []): Element
-	{
-		$renderer = $this->fieldRenderers[$field::class] ?? null;
-
-		if ($renderer === null) {
-			throw new \RuntimeException('No renderer registered for field type: ' . $field::class);
-		}
-
-		$options = $this->optionResolver->resolve($field, $options);
-		$this->applyBehaviours($field, $options);
-
-		$this->assertRendererIsCompatibleWithField(Renderer::from($options->renderer), $field);
+		$o = $this->optionResolver->resolve($field, $options);
+		$this->assertRendererFits($o, $field);
 
 		// A "pick or add" combobox overrides the type's normal control (FieldOptions::allowAddingOptions).
-		$element = ($options->addOptions ?? false)
-			? $this->renderCombobox($field, $options)
-			: $renderer($field, $options);
+		$element = ($o->addOptions ?? false) ? $this->renderCombobox($field, $o) : $renderer($field, $o);
 
-		if (isset($options->dialog) && is_array($options->dialog)) {
-			$element = $this->wrapFieldInDialog($options, $element);
-		} elseif (isset($options->reveal) && is_array($options->reveal)) {
-			$element = $this->wrapFieldRevealable($options, $element);
+		if (is_array($o->dialog ?? null)) {
+			return $this->wrapFieldInDialog($o, $element);
+		}
+
+		if (is_array($o->reveal ?? null)) {
+			return $this->wrapFieldRevealable($o, $element);
 		}
 
 		return $element;
 	}
 
+	private function assertRendererFits(object $o, View\Field $field): void
+	{
+		$fits = Renderer::validFor($field);
+
+		// A type this library does not know is the port's to draw however it likes.
+		if ($fits === []) {
+			return;
+		}
+
+		$renderer = is_string($o->renderer ?? null) ? Renderer::tryFrom($o->renderer) : null;
+
+		if ($renderer === null || !in_array($renderer, $fits, true)) {
+			throw new RuntimeException(sprintf(
+				'Renderer "%s" is not compatible with field type: %s',
+				is_string($o->renderer ?? null) ? $o->renderer : '',
+				$field->type,
+			));
+		}
+	}
+
 	/**
-	 * Wraps a rendered field in a no-JS dialog (a `show-modal` invoker + a `<dialog>`)
-	 * when the field's options carry a dialog spec (see FieldOptions::revealWithDialog()).
+	 * Wraps a drawn field in a no-JS dialog (a `show-modal` invoker and a `<dialog>`) when its
+	 * options carry a dialog spec (see FieldOptions::revealWithDialog()).
 	 */
 	private function wrapFieldInDialog(object $o, Element $field): Element
 	{
@@ -341,712 +289,590 @@ class FormRenderer
 	}
 
 	/**
-	 * Reveals an (optional) field via a native no-JS toggle: <details>/<summary>
-	 * (mode "inline") or a command-invoker popover (mode "popup"). See
-	 * FieldOptions::revealInline()/revealWithPopup().
+	 * Reveals an (optional) field with a native no-JS toggle: `<details>`/`<summary>` (mode
+	 * "inline") or a command-invoker popover (mode "popup"). See FieldOptions::revealInline()
+	 * and FieldOptions::revealWithPopup().
 	 */
 	private function wrapFieldRevealable(object $o, Element $field): Element
 	{
+		$this->emittedStyledWidget = true;
 		$spec = $o->reveal;
 		$trigger = $spec['trigger'] ?? 'Show';
 
 		if (($spec['mode'] ?? 'inline') === 'popup') {
-			$this->emittedStyledWidget = true;
 			$id = $o->id . '-reveal';
 
 			return (new Element('div', ['class' => 'mf-reveal']))
-				->append(new Element('button', [
+				->append((new Element('button', [
 					'type'       => 'button',
 					'command'    => 'toggle-popover',
 					'commandfor' => $id,
 					'class'      => 'mf-reveal-trigger',
-				])->setText($trigger))
+				]))->setText($trigger))
 				->append((new Element('div', ['id' => $id, 'popover' => 'auto', 'class' => 'mf-popup']))->append($field));
 		}
 
-		$this->emittedStyledWidget = true;
-		$details = new Element('details', ['class' => 'mf-reveal']);
-
-		if ($spec['open'] ?? false) {
-			$details->setAttribute('open', true);
-		}
-
-		return $details
-			->append(new Element('summary')->setText($trigger))
+		return (new Element('details', ['class' => 'mf-reveal', 'open' => (bool) ($spec['open'] ?? false)]))
+			->append((new Element('summary'))->setText($trigger))
 			->append($field);
 	}
 
-	/**
-	 * Runs the active condition UI behaviours, letting each adjust the resolved
-	 * options object in place before the field is rendered.
-	 */
-	private function applyBehaviours(Field $field, object $options): void
+	// Atomic fields.
+
+	private function renderTextField(View\Field $field, object $o): Element
 	{
-		if ($this->behaviours === []) {
-			return;
-		}
+		$value = self::scalar($field->value());
 
-		$name = $field->name->value;
-		$context = new FieldRenderContext(
-			field: $field,
-			options: $options,
-			schema: $this->schema,
-			data: $this->ruleData,
-			madeOptionalByMatchedRule: isset($this->ruleEffects['optional'][$name]),
-			requiredByMatchedRule: isset($this->ruleEffects['required'][$name]),
-		);
+		if (($o->multiline ?? false) || $o->renderer === Renderer::Textarea->value) {
+			$control = new Element('textarea', ['id' => $o->id, 'name' => $o->input_name]);
 
-		foreach ($this->behaviours as $behaviour) {
-			$behaviour->apply($context);
-		}
-	}
-
-	/**
-	 * Evaluates the schema's own rules against the current data and derives, per
-	 * field, whether a currently-matching rule made it optional or required. This
-	 * reads the rules the schema owns; it never defines conditions in the HTML
-	 * layer.
-	 *
-	 * @return array{0: array<string, mixed>, 1: array{optional: array<string, true>, required: array<string, true>}}
-	 */
-	/**
-	 * Field names that would render hidden (non-interactive) for the schema's current
-	 * resolved values under these options — i.e. a matched rule made them optional and a
-	 * hide behaviour is active. The schema must already have its data applied. Used by the
-	 * stepped flow to skip groups with nothing to fill in.
-	 *
-	 * @return array<string, true>
-	 */
-	public function fieldsHiddenByRules(Facade $schema, FormOptions $options): array
-	{
-		$hidesOptional = false;
-
-		foreach ($options->behaviours as $behaviour) {
-			if ($behaviour instanceof Behaviour\HideOptionalFieldsResolvedByRules) {
-				$hidesOptional = true;
-				break;
+			if ($value !== null) {
+				$control->setText($value);
 			}
+		} else {
+			$control = new Element('input', ['type' => 'text', 'id' => $o->id, 'name' => $o->input_name, 'value' => $value]);
 		}
 
-		if (!$hidesOptional) {
-			return [];
-		}
+		$this->applyLengthLimits($control, $field);
+		$control->setAttribute('pattern', self::htmlPattern($field->bound('pattern')));
+		$this->applyHint($control, $o);
+		$this->applyFieldAttributes($control, $field, $o);
 
-		[, $effects] = $this->deriveRuleEffects($schema);
-
-		// A field re-required by another matched rule stays visible.
-		return array_diff_key($effects['optional'], $effects['required']);
+		return $this->wrap($field, $o, $this->label($o), $control);
 	}
 
-	private function deriveRuleEffects(Facade $schema): array
+	/** Name, email address, password, URI, UUID and duration: one input of the resolved type. */
+	private function renderInputField(View\Field $field, object $o): Element
 	{
-		$data = [];
+		$secret = $field->type === 'password';
 
-		foreach ($schema->fields as $field) {
-			$data[$field->name->value] = $field->resolvedValue->unwrap();
-		}
+		$input = new Element('input', [
+			'type' => $o->renderer,
+			'id' => $o->id,
+			'name' => $o->input_name,
+			// The core redacts a secret anyway; this keeps it out even of a document that did not.
+			'value' => $secret ? null : self::scalar($field->value()),
+		]);
 
-		$optional = [];
-		$required = [];
+		$this->applyLengthLimits($input, $field);
+		$this->applyHint($input, $o);
+		$this->applyFieldAttributes($input, $field, $o);
 
-		foreach ($schema->rules as $rule) {
-			// A Scope advances its internal position when resolved and the host has
-			// already evaluated these conditions during input(); rewind so this
-			// re-evaluation starts from the beginning of each path.
-			foreach ($rule->condition->getScopes() as $scope) {
-				$scope->rewind();
-			}
+		$meter = $secret ? $this->strengthMeter($field) : null;
 
-			if (!$rule->condition->matches($data, $schema)) {
-				continue;
-			}
-
-			foreach ($rule->outcomes as $outcome) {
-				$name = $this->outcomeTargetName($outcome, $schema);
-
-				if ($name === null) {
-					continue;
-				}
-
-				if ($outcome instanceof MakeOptional) {
-					$optional[$name] = true;
-				} elseif ($outcome instanceof _Require) {
-					$required[$name] = true;
-				}
-			}
-		}
-
-		return [$data, ['optional' => $optional, 'required' => $required]];
+		return $meter === null
+			? $this->wrap($field, $o, $this->label($o), $input)
+			: $this->wrap($field, $o, $this->label($o), $input, $meter);
 	}
 
-	private function outcomeTargetName(Outcome $outcome, Facade $schema): ?string
-	{
-		// Resolve a fresh Scope (the outcome's own may be left at an out-of-bounds
-		// position by a prior resolve) to the target field and read its real name.
-		$result = (new Scope((string) $outcome->getScope()))->resolve($schema);
-		$target = is_object($result) ? ($result->value ?? null) : null;
-
-		return $target instanceof Field ? $target->name->value : null;
-	}
-
-	private function assertRendererIsCompatibleWithField(Renderer $renderer, Field $field): void
-	{
-		if (!Renderer::isValidForField($renderer, $field)) {
-			throw new \RuntimeException(sprintf(
-				'Renderer "%s" is not compatible with field type: %s',
-				$renderer->value,
-				$field::class,
-			));
-		}
-	}
-
-	private function renderInputField(Field $field, object $o): Element
+	private function renderNumberField(View\Field $field, object $o): Element
 	{
 		$input = new Element('input', [
 			'type' => $o->renderer,
 			'id' => $o->id,
-			'name' => $o->input_name ?? $field->name->value,
+			'name' => $o->input_name,
+			'value' => self::scalar($field->value()),
+			'min' => self::scalar($field->bound('minValue')),
+			'max' => self::scalar($field->bound('maxValue')),
+			'step' => self::scalar($field->bound('step')) ?? self::stepForScale($field->bound('scale')),
 		]);
 
-		$this->applyValue($input, $field, $o);
 		$this->applyHint($input, $o);
-		$this->applyGlobalAttributes($input, $field, $o);
+		$this->applyFieldAttributes($input, $field, $o);
 
-		return $this->wrap($o->type, $field, $o, $this->label($o), $input);
+		return $this->wrap($field, $o, $this->label($o), $input);
 	}
 
-	/**
-	 * Sets the `placeholder` attribute from the field's hint (see FieldOptions::hint()).
-	 * Harmless on input types that ignore it; dropdowns use the hint as their option text.
-	 */
-	private function applyHint(Element $element, object $o): void
+	/** Dates, date-times, times and slots, with the range and interval their constraints applied. */
+	private function renderTemporalField(View\Field $field, object $o): Element
 	{
-		if (isset($o->hint) && is_string($o->hint) && $o->hint !== '') {
-			$element->setAttribute('placeholder', $o->hint);
-		}
+		[$min, $max] = $this->rangeOf($field);
+
+		$input = new Element('input', [
+			'type' => $o->renderer,
+			'id' => $o->id,
+			'name' => $o->input_name,
+			'value' => self::scalar($field->value()),
+			'min' => $min,
+			'max' => $max,
+			'step' => $this->stepOf($field),
+			'data-slot-source' => $field->type === 'slot' ? self::scalar($field->setting('source')) : null,
+		]);
+
+		$this->applyHint($input, $o);
+		$this->applyFieldAttributes($input, $field, $o);
+
+		return $this->wrap($field, $o, $this->label($o), $input);
 	}
 
-	private function renderBooleanField(Field\Boolean $field, object $o): Element
+	private function renderBooleanField(View\Field $field, object $o): Element
 	{
-		$resolved = $o->value ?? $field->resolvedValue->unwrap();
 		$input = new Element('input', [
 			'type' => 'checkbox',
 			'id' => $o->id,
-			'name' => $o->input_name ?? $field->name->value,
-			'autocomplete' => 'off',
-			'checked' => !is_array($resolved) && (bool) $resolved,
+			'name' => $o->input_name,
+			'checked' => $field->value() === true,
 		]);
 
-		$this->applyGlobalAttributes($input, $field, $o);
+		// `required` on a checkbox means "must be ticked", which only acceptance asks for. A
+		// required yes/no question takes no for an answer.
+		$this->applyGlobalAttributes($input, $o, $field->bound('accepted') === true, $field->failed(), $this->describedBy($o->id, $field->messages->whole));
 
-		return $this->wrap('boolean', $field, $o, $this->label($o), $input);
+		return $this->wrap($field, $o, $this->label($o), $input);
 	}
 
-	private function renderTextField(Field\Text $field, object $o): Element
+	private function renderFileField(View\Field $field, object $o): Element
 	{
-		$useTextarea = ($o->multiline ?? false) || $o->renderer === 'textarea';
-		$name = $o->input_name ?? $field->name->value;
+		$types = $field->bound('allowedTypes');
 
-		if ($useTextarea) {
-			$element = new Element('textarea', ['id' => $o->id, 'name' => $name]);
-			$value = $o->value ?? $field->resolvedValue->unwrap();
+		$input = new Element('input', [
+			'type' => 'file',
+			'id' => $o->id,
+			'name' => $o->input_name,
+			'accept' => is_array($types) && $types !== [] ? implode(',', array_map(strval(...), $types)) : null,
+		]);
 
-			if (is_string($value) && $value !== '') {
-				$element->setText($value);
-			}
-		} else {
-			$element = new Element('input', ['type' => 'text', 'id' => $o->id, 'name' => $name]);
-			$this->applyValue($element, $field, $o);
-		}
+		$this->applyFieldAttributes($input, $field, $o);
 
-		$this->applyHint($element, $o);
-		$this->applyGlobalAttributes($element, $field, $o);
-
-		return $this->wrap('text', $field, $o, $this->label($o), $element);
+		return $this->wrap($field, $o, $this->label($o), $input);
 	}
 
-	private function renderEnumField(Field\Enum $field, object $o): Element
+	private function renderEnumField(View\Field $field, object $o): Element
 	{
-		$name = $o->input_name ?? $field->name->value;
-		$optionConfigs = $o->options ?? [];
-		$selected = $o->value ?? $field->resolvedValue->unwrap() ?? $field->defaultValue->unwrap();
+		$cases = array_values(array_map(strval(...), array_filter((array) $field->setting('cases', []), is_scalar(...))));
+		$selected = self::scalar($field->value());
+		$labels = $o->options ?? [];
 
-		if ($o->renderer === 'dropdown') {
+		if ($o->renderer === Renderer::Dropdown->value) {
 			$customizable = (bool) ($o->customizable ?? false);
-			// 'autocomplete' is set by applyGlobalAttributes() below, from the field's
-			// resolved token ('none' was never a valid value for it).
-			$select = new Element('select', ['id' => $o->id, 'name' => $name]);
-
-			if ($customizable) {
-				$this->emittedStyledWidget = true;
-				$select->setAttribute('class', 'mf-select');
-			}
-
-			$this->applyGlobalAttributes($select, $field, $o);
-
-			$hasSelection = in_array($selected, $field->oneOf, true);
-
-			foreach ($field->oneOf as $choice) {
-				$label = ($optionConfigs[$choice]['label'] ?? null) ?? $choice;
-				$option = new Element('option', ['value' => $choice])->setText($label);
-				$option->setAttribute('selected', $selected === $choice);
-				$select->append($option);
-			}
-
-			// With nothing selected, prepend a non-choosable placeholder. It submits an
-			// empty value so a required enum fails server-side validation (and a prior
-			// selection is preserved via $selected above when re-rendering).
-			if (!$hasSelection) {
-				$select->prepend(new Element('option', [
-					'value'    => '',
-					'disabled' => true,
-					'selected' => true,
-					'hidden'   => true,
-				])->setText($o->hint ?? 'Please select an option'));
-			}
+			$select = new Element('select', ['id' => $o->id, 'name' => $o->input_name, 'class' => $customizable ? 'mf-select' : null]);
+			$this->applyFieldAttributes($select, $field, $o);
+			$this->appendOptions($select, array_combine($cases, $cases), $labels, $selected, $o->hint ?? 'Please select an option');
 
 			// Customizable <select> (appearance: base-select): a button trigger whose
 			// <selectedcontent> mirrors the chosen option. Must be the select's first child.
 			if ($customizable) {
+				$this->emittedStyledWidget = true;
 				$select->prepend((new Element('button', ['type' => 'button']))->append(new Element('selectedcontent')));
 			}
 
-			return $this->wrap('enum', $field, $o, $this->label($o), $select);
+			return $this->wrap($field, $o, $this->label($o), $select);
 		}
 
-		// radiogroup (default) or buttongroup — both are radios (no JS); a button group
-		// just adds a class so the host can style the labels as a segmented control.
-		$isButtons = $o->renderer === 'buttongroup';
-		$fieldset = new Element('fieldset', [
-			'id'    => $o->id,
-			'class' => $isButtons ? 'mf-buttongroup' : 'mf-radiogroup',
-		])->append(new Element('legend')->setText($o->label));
+		// A radio group (the default) or a button group: both are radios, so no JS. A button
+		// group adds a class so the host can style the labels as a segmented control.
+		$buttons = $o->renderer === Renderer::ButtonGroup->value;
+		$fieldset = (new Element('fieldset', ['id' => $o->id, 'class' => $buttons ? 'mf-buttongroup' : 'mf-radiogroup']))
+			->append((new Element('legend'))->setText($o->label));
 
-		foreach ($field->oneOf as $choice) {
-			$label = ($optionConfigs[$choice]['label'] ?? null) ?? $choice;
-
+		foreach ($cases as $case) {
 			$radio = new Element('input', [
 				'type' => 'radio',
-				'name' => $name,
-				'value' => $choice,
-				'required' => !$field->optional,
-				'readonly' => (bool) $o->readonly,
-				'disabled' => (bool) $o->disabled,
-				'autofocus' => (bool) $o->autofocus,
-				'checked' => $selected === $choice,
+				'name' => $o->input_name,
+				'value' => $case,
+				'checked' => $selected === $case,
 			]);
+			$this->applyFieldAttributes($radio, $field, $o);
+			$radio->removeAttribute('autocomplete');
 
-			if ($o->hidden || $o->disabled || $o->readonly) {
-				$radio->setAttribute('tabindex', '-1');
-			}
-
-			$fieldset->append((new Element('label', ['class' => $isButtons ? 'mf-button' : 'mf-radio']))
-				->append($radio, $label));
+			$fieldset->append((new Element('label', ['class' => $buttons ? 'mf-button' : 'mf-radio']))
+				->append($radio, htmlspecialchars($labels[$case]['label'] ?? $case, ENT_QUOTES)));
 		}
 
-		return $this->wrap('enum', $field, $o, $fieldset);
+		return $this->wrap($field, $o, $fieldset);
 	}
 
 	/**
-	 * A no-JS combobox: a text input bound to a native <datalist> of suggestions, letting
-	 * the user pick an existing option or type a new one. The submitted value is whatever
-	 * is in the input (existing or new). See FieldOptions::allowAddingOptions().
+	 * A no-JS combobox: a text input bound to a native `<datalist>` of suggestions, so the
+	 * user can pick an option or type a new one. Whatever is in the input is submitted. See
+	 * FieldOptions::allowAddingOptions().
 	 */
-	private function renderCombobox(Field $field, object $o): Element
+	private function renderCombobox(View\Field $field, object $o): Element
 	{
-		$name = $o->input_name ?? $field->name->value;
 		$listId = $o->id . '-options';
-		$selected = $o->value ?? $field->resolvedValue->unwrap() ?? $field->defaultValue->unwrap();
 
 		$input = new Element('input', [
-			'type'         => 'text',
-			'id'           => $o->id,
-			'name'         => $name,
-			'list'         => $listId,
-			'class'        => 'mf-combobox',
-			'autocomplete' => 'off',
+			'type' => 'text',
+			'id' => $o->id,
+			'name' => $o->input_name,
+			'list' => $listId,
+			'class' => 'mf-combobox',
+			'value' => self::scalar($field->value()),
 		]);
 
-		if (is_string($selected) && $selected !== '') {
-			$input->setAttribute('value', $selected);
-		}
-
-		$this->applyGlobalAttributes($input, $field, $o);
+		$this->applyFieldAttributes($input, $field, $o);
+		$input->setAttribute('autocomplete', 'off');
 		$this->applyHint($input, $o);
 
 		$datalist = new Element('datalist', ['id' => $listId]);
-
-		foreach ($this->comboboxChoices($field, $o) as $value => $label) {
-			$datalist->append(new Element('option', ['value' => (string) $value])->setText((string) $label));
-		}
-
-		return $this->wrap($o->type, $field, $o, $this->label($o), $input, $datalist);
-	}
-
-	/**
-	 * The combobox's suggestions: an enum's own options, or the labelled options supplied
-	 * via FieldOptions for any other field type.
-	 *
-	 * @return array<string, string> value => label
-	 */
-	private function comboboxChoices(Field $field, object $o): array
-	{
 		$configs = $o->options ?? [];
-		$choices = [];
+		$choices = $field->type === 'enum' ? array_map(strval(...), (array) $field->setting('cases', [])) : array_map(strval(...), array_keys($configs));
 
-		if ($field instanceof Field\Enum) {
-			foreach ($field->oneOf as $choice) {
-				$choices[(string) $choice] = ($configs[$choice]['label'] ?? null) ?? (string) $choice;
-			}
-
-			return $choices;
+		foreach ($choices as $value) {
+			$config = $configs[$value] ?? null;
+			$label = is_array($config) ? ($config['label'] ?? $value) : ($config ?? $value);
+			$datalist->append((new Element('option', ['value' => $value]))->setText((string) $label));
 		}
 
-		foreach ($configs as $value => $config) {
-			$choices[(string) $value] = is_array($config) ? ($config['label'] ?? (string) $value) : (string) $config;
-		}
-
-		return $choices;
+		return $this->wrap($field, $o, $this->label($o), $input, $datalist);
 	}
+
+	// Records.
 
 	/**
-	 * An address is a composite, rendered as one — but with each part's label, hint and
-	 * input attributes derived from the countries the field allows. Everything is written
-	 * into `$o->fields` as *defaults*, which renderCompositeField() merges beneath any
-	 * per-sub-field options the caller supplied, so a host can still override any of it.
+	 * A phone number from one country asks only for the number, labelled as the field; the
+	 * country is submitted with it. From several, it asks which country too.
 	 */
-	private function renderAddressField(Field\Address $field, object $o): Element
+	private function renderPhoneNumberField(View\Field $field, object $o): Element
 	{
-		$countries = $field->allowed;
-		$determined = $field->determined();
-		$fields = (array) ($o->fields ?? []);
+		$settled = $field->settled('country');
+		$numberRequired = $field->bound('numberRequired', 'number') === true;
 
-		foreach ($field->fields as $subField) {
-			$local = $subField->name->removePrefix()->value;
+		if ($settled !== null) {
+			$number = $this->optionResolver->resolvePart($o, $field, 'number', ['label' => $o->label]);
 
-			$fields[$local] = array_merge(
-				$fields[$local] ?? [],
-				$this->addressPartOptions($subField, $local, $countries, in_array($local, $determined, true)),
-			);
-		}
-
-		$o->fields = $fields;
-
-		return $this->renderCompositeField($field, $o);
-	}
-
-	/**
-	 * @param array<string> $countries
-	 * @return array<string, mixed>
-	 */
-	private function addressPartOptions(Field $subField, string $local, array $countries, bool $isDetermined): array
-	{
-		$options = [];
-		$vocabulary = $this->addressVocabulary;
-
-		// The country and administrative area are enums once the whitelist closes their set.
-		// A dropdown is the only sane widget for them — an enum's default is a radio group,
-		// which would be 250 radios for the country list.
-		if ($subField instanceof Field\Enum) {
-			$options['renderer'] = 'dropdown';
-		}
-
-		if (($label = $vocabulary->labelFor($local, $countries)) !== null) {
-			$options['label'] = $label;
-		}
-
-		if (($hint = $vocabulary->hintFor($local, $countries)) !== null) {
-			$options['hint'] = $hint;
-		}
-
-		// A part the whitelist has already settled (the country, when only one is allowed)
-		// still has to be submitted, so it is hidden rather than dropped. So is a part none
-		// of the allowed countries even has — asking a Singaporean for a state is worse
-		// than not asking.
-		if ($isDetermined || !$vocabulary->isUsedByAny($local, $countries)) {
-			$options['hidden'] = true;
-		}
-
-		// Postcode rules belong to one country; with several allowed we cannot know which
-		// applies until the country is chosen, so the client-side hints are left off and
-		// the server-side constraint does the work.
-		if ($local === 'postal_code' && count($countries) === 1) {
-			$pattern = $vocabulary->postalCodePatternFor($countries[0]);
-
-			if ($pattern !== null) {
-				$options['pattern'] = $pattern;
-
-				if ($vocabulary->postalCodeIsNumeric($pattern)) {
-					$options['inputmode'] = 'numeric';
-				}
-			}
-		}
-
-		// Dropdowns submit codes, so give the options their proper names.
-		if ($local === 'country_code') {
-			$options['options'] = $this->optionLabels($vocabulary->countryNames());
-		}
-
-		if ($local === 'administrative_area' && count($countries) === 1) {
-			$options['options'] = $this->optionLabels($vocabulary->subdivisionNames($countries[0]));
-		}
-
-		return $options;
-	}
-
-	/**
-	 * @param array<string, string> $names code => name
-	 * @return array<string, array{label: string}>
-	 */
-	private function optionLabels(array $names): array
-	{
-		$options = [];
-
-		foreach ($names as $code => $name) {
-			$options[$code] = ['label' => $name];
-		}
-
-		return $options;
-	}
-
-	private function renderCompositeField(CompositeField $field, object $o): Element
-	{
-		$fieldset = new Element('fieldset', ['id' => $o->id, 'class' => 'composite-field ' . $o->label])
-			->append(new Element('legend')->setText($o->label));
-
-		$parentInputName = $o->input_name ?? $field->name->value;
-		// A passed value (e.g. one item of a collection) takes precedence over the shared
-		// template field's resolved value. Such a value is keyed by local sub-name; a
-		// top-level composite's resolved value is keyed by full prefixed name — honour both.
-		$parentValue = $o->value ?? $field->resolvedValue->unwrap();
-		$parentValueArray = is_array($parentValue) ? $parentValue : [];
-
-		foreach ($field->fields as $subField) {
-			$localName = $subField->name->removePrefix()->value;
-			$defaultSubOptions = ($o->fields ?? [])[$localName] ?? [];
-			$userSubOptions = (array) ($o->$localName ?? []);
-			$subOptions = array_merge($defaultSubOptions, $userSubOptions, [
-				'input_name' => $parentInputName . '[' . $localName . ']',
+			return $this->wrapAsOne($field, $o, $number, [
+				$this->label($number),
+				$this->partInput($field, $number, 'number', 'tel', self::scalar($field->part('number')), $numberRequired),
+				$this->hiddenPart($this->optionResolver->resolvePart($o, $field, 'country'), $settled),
 			]);
-
-			if ($parentValueArray !== [] && !array_key_exists('value', $subOptions)) {
-				$subOptions['value'] = $parentValueArray[$localName]
-					?? $parentValueArray[$subField->name->value]
-					?? null;
-			}
-
-			$fieldset->append($this->renderField($subField, $subOptions));
 		}
 
-		return $this->wrap($o->type, $field, $o, $fieldset);
-	}
+		$country = $this->optionResolver->resolvePart($o, $field, 'country');
+		$number = $this->optionResolver->resolvePart($o, $field, 'number');
 
-	private function renderCollectionField(Field\Collection $field, object $o): Element
-	{
-		$name = $o->input_name ?? $field->name->value;
-		$items = $field->resolvedValue->unwrap();
-		$items = is_array($items) ? array_values($items) : [];
-
-		$fieldset = new Element('fieldset', [
-			'id' => $o->id,
-			'class' => 'collection',
-			'data-name' => $field->name->value,
-		])->append(new Element('legend')->setText($o->label));
-
-		$inDialog = isset($o->addDialog) && is_array($o->addDialog);
-
-		// When adding happens in a dialog, existing items are shown read-only in the main
-		// form (carried via hidden inputs); editing/adding happens in the dialog. Inline
-		// collections keep their items editable in place.
-		foreach ($items as $index => $item) {
-			$item = is_array($item) ? $item : [];
-			$fieldset->append($inDialog
-				? $this->renderCollectionItemView($field, $name, (int) $index, $item)
-				: $this->renderCollectionItem($field, $name, (int) $index, $item, true));
-		}
-
-		// A blank "add" item rendered at the next index. Filling it and submitting the
-		// "add:<field>" action appends it (empty items are dropped by the field). Some
-		// sub-fields may inherit their default from the first item (FieldOptions::inheritInNewItems).
-		$blankValues = [];
-
-		if ($items !== [] && isset($o->inheritInNewItems) && is_array($o->inheritInNewItems)) {
-			foreach ($o->inheritInNewItems as $local) {
-				if (isset($items[0][$local])) {
-					$blankValues[$local] = $items[0][$local];
-				}
-			}
-		}
-
-		$blank = $this->renderCollectionItem($field, $name, count($items), $blankValues, false);
-
-		if ($inDialog) {
-			$this->emittedStyledWidget = true;
-			$spec = $o->addDialog;
-			$dialog = new Dialog(
-				id: $o->id . '-add',
-				open: (bool) ($spec['open'] ?? false),
-				trigger: $spec['trigger'] ?? 'Add',
-				confirm: $spec['confirm'] ?? 'Add',
-				close: $spec['close'] ?? 'Cancel',
-				action: 'add:' . $name,
-			);
-			$fieldset->append((new DialogView())->render($dialog, [$blank]));
-			// Mark which row is the dialog's draft. It is only committed by its add:<field>
-			// action; the wizard drops it on any other action (next/back/remove) so a
-			// prefilled/inherited draft never becomes a phantom item or survives a remove.
-			$fieldset->append(new Element('input', [
-				'type'  => 'hidden',
-				'name'  => '__draft[' . $field->name->value . ']',
-				'value' => (string) count($items),
-			]));
-		} else {
-			$fieldset->append((new Element('div', ['class' => 'collection-add']))
-				->append($blank)
-				->append(new Element('button', [
-					'type' => 'submit',
-					'name' => '__wizard[action]',
-					'value' => 'add:' . $name,
-				])->setText('Add')));
-		}
-
-		return $this->wrap($o->type, $field, $o, $fieldset);
+		return $this->wrapAsRecord($field, $o, [
+			$this->wrapPart($field, $country, 'country', $this->label($country), $this->partChoice(
+				$field,
+				$country,
+				'country',
+				$this->addressVocabulary->countryNames($field->choicesFor('country')),
+				$field->bound('countryRequired', 'country') === true,
+			)),
+			$this->wrapPart($field, $number, 'number', $this->label($number), $this->partInput($field, $number, 'number', 'tel', self::scalar($field->part('number')), $numberRequired)),
+		]);
 	}
 
 	/**
-	 * @param array<string, mixed> $item
+	 * Money in one currency asks only for the amount, showing the currency beside it; the
+	 * currency is submitted with it. In several, it asks which currency too.
 	 */
-	private function renderCollectionItem(Field\Collection $field, string $parentName, int $index, array $item, bool $removable): Element
+	private function renderMoneyField(View\Field $field, object $o): Element
 	{
-		$group = new Element('div', ['class' => 'collection-item', 'data-index' => (string) $index]);
+		$settled = $field->settled('currency');
+		$amountRequired = $field->bound('amountRequired', 'amount') === true;
+		$amountValue = self::scalar($field->part('amount'));
 
-		foreach ($field->fields as $subField) {
-			$local = $subField->name->removePrefix()->value;
-			$group->append($this->renderField($subField, [
-				'input_name' => $parentName . '[' . $index . '][' . $local . ']',
-				'value' => $item[$local] ?? null,
-				'label' => ucfirst(str_replace('_', ' ', $local)),
-			]));
+		if ($settled !== null) {
+			$amount = $this->optionResolver->resolvePart($o, $field, 'amount', ['label' => $o->label]);
+
+			return $this->wrapAsOne($field, $o, $amount, [
+				$this->label($amount),
+				(new Element('span', ['class' => 'mf-affix']))->setText($settled),
+				$this->partInput($field, $amount, 'amount', 'text', $amountValue, $amountRequired, ['inputmode' => 'decimal']),
+				$this->hiddenPart($this->optionResolver->resolvePart($o, $field, 'currency'), $settled),
+			]);
+		}
+
+		$currency = $this->optionResolver->resolvePart($o, $field, 'currency');
+		$amount = $this->optionResolver->resolvePart($o, $field, 'amount');
+		$currencies = $field->choicesFor('currency');
+
+		return $this->wrapAsRecord($field, $o, [
+			$this->wrapPart($field, $currency, 'currency', $this->label($currency), $this->partChoice(
+				$field,
+				$currency,
+				'currency',
+				array_combine($currencies, $currencies),
+				$field->bound('currencyRequired', 'currency') === true,
+			)),
+			$this->wrapPart($field, $amount, 'amount', $this->label($amount), $this->partInput($field, $amount, 'amount', 'text', $amountValue, $amountRequired, ['inputmode' => 'decimal'])),
+		]);
+	}
+
+	/**
+	 * The number and security code are never drawn back: the core redacts them, and they are
+	 * typed again, as on every payment form.
+	 */
+	private function renderCreditCardField(View\Field $field, object $o): Element
+	{
+		$parts = [
+			'number' => ['text', null, ['inputmode' => 'numeric']],
+			'expiry' => ['month', self::scalar($field->part('expiry')), []],
+			'name' => ['text', self::scalar($field->part('name')), []],
+			'security_code' => ['text', null, ['inputmode' => 'numeric']],
+		];
+
+		$children = [];
+
+		foreach ($parts as $part => [$type, $value, $attributes]) {
+			$po = $this->optionResolver->resolvePart($o, $field, $part);
+			$required = $field->bound(self::camel($part) . 'Required', $part) === true;
+
+			$children[] = $this->wrapPart($field, $po, $part, $this->label($po), $this->partInput($field, $po, $part, $type, $value, $required, $attributes));
+		}
+
+		return $this->wrapAsRecord($field, $o, $children);
+	}
+
+	/**
+	 * Each part in the allowed countries' own terms, leaving out any part none of them uses.
+	 * Once a country has been submitted the resolution's bounds are that country's, so the next
+	 * round trip draws exactly what it asks for.
+	 */
+	private function renderAddressField(View\Field $field, object $o): Element
+	{
+		$countries = $field->choicesFor('country');
+		$settled = $field->settled('country');
+
+		$children = [$this->renderStreet($field, $o)];
+
+		foreach (['dependent_locality', 'locality', 'subdivision', 'postal_code'] as $part) {
+			$used = $field->bound(self::camel($part) . 'Used', $part);
+
+			if (is_bool($used) ? !$used : !$this->addressVocabulary->isUsedByAny($part, $countries)) {
+				continue;
+			}
+
+			$children[] = $this->renderAddressPart($field, $o, $part, $countries, $settled);
+		}
+
+		$country = $this->optionResolver->resolvePart($o, $field, 'country');
+
+		$children[] = $settled !== null
+			? $this->hiddenPart($country, $settled)
+			: $this->wrapPart($field, $country, 'country', $this->label($country), $this->partChoice(
+				$field,
+				$country,
+				'country',
+				$this->addressVocabulary->countryNames($countries),
+				$field->bound('countryRequired', 'country') === true,
+			));
+
+		return $this->wrapAsRecord($field, $o, $children);
+	}
+
+	/** As many lines as the country allows, each its own input, submitted as a list. */
+	private function renderStreet(View\Field $field, object $o): Element
+	{
+		$street = $this->optionResolver->resolvePart($o, $field, 'street');
+		$limit = $field->bound('streetLineLimit', 'street');
+		$lines = $field->part('street');
+		$lines = is_array($lines) ? array_values($lines) : [];
+		$tokenOverridden = array_key_exists('autocomplete', (array) ($o->street ?? []));
+		$children = [];
+
+		for ($line = 0; $line < (is_int($limit) && $limit > 0 ? $limit : 3); $line++) {
+			$lo = clone $street;
+			$lo->input_name = "{$street->input_name}[{$line}]";
+			$lo->id = $street->id . '-' . $line;
+			$lo->label = match ($line) {
+				0 => $street->label,
+				1 => 'Apartment, unit, etc.',
+				default => 'Address line ' . ($line + 1),
+			};
+			$lo->autocomplete = $tokenOverridden ? $street->autocomplete : ($line < 3 ? 'address-line' . ($line + 1) : null);
+			$lo->hint = $line === 0 ? ($street->hint ?? null) : null;
+
+			$children[] = $this->label($lo);
+			$children[] = $this->partInput(
+				$field,
+				$lo,
+				'street',
+				'text',
+				self::scalar($lines[$line] ?? null),
+				$line === 0 && $field->bound('streetRequired', 'street') === true,
+				errorsOf: $street->id,
+			);
+		}
+
+		return $this->wrapPart($field, $street, 'street', ...$children);
+	}
+
+	/**
+	 * @param list<string> $countries
+	 */
+	private function renderAddressPart(View\Field $field, object $o, string $part, array $countries, ?string $settled): Element
+	{
+		$po = $this->optionResolver->resolvePart($o, $field, $part, array_filter([
+			'label' => $this->addressVocabulary->labelFor($part, $countries),
+			'hint' => $this->addressVocabulary->hintFor($part, $countries),
+		]));
+
+		$required = $field->bound(self::camel($part) . 'Required', $part) === true;
+		$value = self::scalar($field->part($part));
+
+		// A closed list only once the country is settled: with several allowed, which list
+		// applies is not known until one is chosen, and a stale list could not hold the answer.
+		$subdivisions = $part === 'subdivision' && $settled !== null ? $this->addressVocabulary->subdivisionNames($settled) : [];
+
+		if ($subdivisions !== []) {
+			$control = $this->partChoice($field, $po, $part, $subdivisions, $required);
+		} else {
+			$attributes = [];
+			$pattern = $part === 'postal_code' ? $field->bound('postalCodeFormat', 'postal_code') : null;
+
+			if (is_string($pattern)) {
+				$attributes['pattern'] = $pattern;
+				$attributes['inputmode'] = $this->addressVocabulary->postalCodeIsNumeric($pattern) ? 'numeric' : null;
+			}
+
+			$control = $this->partInput($field, $po, $part, 'text', $value, $required, $attributes);
+		}
+
+		return $this->wrapPart($field, $po, $part, $this->label($po), $control);
+	}
+
+	// Collections.
+
+	/**
+	 * Each row under its key, then a blank row under a new key. Adding and removing are
+	 * submit buttons carrying an action, so both work with no JS; {@see Submission} applies
+	 * them.
+	 */
+	private function renderCollectionField(View\Field $field, object $o): Element
+	{
+		$children = [];
+
+		foreach ($field->rows as $row) {
+			$children[] = $this->renderRow($o, $row->key, $row->fields, removable: true);
+		}
+
+		$blank = $field->template();
+		$first = $field->rows[0] ?? null;
+		$inherited = is_array($o->inheritInNewItems ?? null) ? $o->inheritInNewItems : [];
+
+		foreach ($blank as $index => $templateField) {
+			if ($first !== null && in_array($templateField->name, $inherited, true)) {
+				$blank[$index] = $templateField->prefilledWith($first->field($templateField->name)?->value());
+			}
+		}
+
+		$children[] = (new Element('div', ['class' => 'collection-add']))
+			->append($this->renderRow($o, self::freeKey($field->rows), $blank, removable: false))
+			->append((new Element('button', [
+				'type' => 'submit',
+				'name' => '__wizard[action]',
+				'value' => 'add:' . $o->path,
+			]))->setText('Add'));
+
+		return $this->wrapIn(
+			new Element('fieldset', ['class' => 'field collection', 'id' => $o->id]),
+			$field,
+			$o,
+			$o->id,
+			$field->messages->whole,
+			(new Element('legend'))->setText($o->label),
+			...$children,
+		);
+	}
+
+	/**
+	 * @param list<View\Field> $fields
+	 */
+	private function renderRow(object $o, string $key, array $fields, bool $removable): Element
+	{
+		$row = new Element('div', ['class' => 'collection-item', 'data-key' => $key]);
+
+		foreach ($fields as $field) {
+			$row->append($this->renderField(
+				$field,
+				array_merge(['label' => ucfirst(str_replace('_', ' ', $field->name))], (array) ($o->{$field->name} ?? [])),
+				"{$o->input_name}[{$key}][{$field->name}]",
+				"{$o->path}.{$key}.{$field->name}",
+			));
 		}
 
 		if ($removable) {
-			$group->append(new Element('button', [
+			$row->append((new Element('button', [
 				'type' => 'submit',
 				'name' => '__wizard[action]',
-				'value' => 'remove:' . $parentName . ':' . $index,
+				'value' => "remove:{$o->path}:{$key}",
 				'formnovalidate' => true,
-			])->setText('Remove'));
+			]))->setText('Remove'));
 		}
 
-		return $group;
+		return $row;
 	}
 
 	/**
-	 * A read-only view of an existing collection item (used when items are added via a
-	 * dialog): each value is shown as text and carried in a hidden input, with a Remove
-	 * button. The editable form lives in the add dialog.
+	 * The first `rowN` no row has. A row key has to be usable as a field name, which rules
+	 * out a bare number.
 	 *
-	 * @param array<string, mixed> $item
+	 * @param list<View\Row> $rows
 	 */
-	private function renderCollectionItemView(Field\Collection $field, string $parentName, int $index, array $item): Element
+	private static function freeKey(array $rows): string
 	{
-		$group = new Element('div', ['class' => 'collection-item', 'data-index' => (string) $index]);
+		$taken = array_map(static fn(View\Row $row): string => $row->key, $rows);
 
-		foreach ($field->fields as $subField) {
-			$local = $subField->name->removePrefix()->value;
-			$this->appendItemView($group, $parentName . '[' . $index . '][' . $local . ']', ucfirst(str_replace('_', ' ', $local)), $item[$local] ?? null);
+		for ($n = 1; ; $n++) {
+			if (!in_array("row{$n}", $taken, true)) {
+				return "row{$n}";
+			}
 		}
+	}
 
-		$group->append(new Element('button', [
-			'type'           => 'submit',
-			'name'           => '__wizard[action]',
-			'value'          => 'remove:' . $parentName . ':' . $index,
-			'formnovalidate' => true,
-		])->setText('Remove'));
+	// Building blocks.
 
-		return $group;
+	/**
+	 * @param list<Element|string> $children
+	 */
+	private function wrapAsRecord(View\Field $field, object $o, array $children): Element
+	{
+		return $this->wrapIn(
+			new Element('fieldset', ['class' => 'field composite-field', 'id' => $o->id]),
+			$field,
+			$o,
+			$o->id,
+			$field->messages->whole,
+			(new Element('legend'))->setText($o->label),
+			...$children,
+		);
 	}
 
 	/**
-	 * Appends a read-only view of one collection-item value: a labelled text span plus a
-	 * hidden input that carries it. Recurses into composite (array) values so a per-item
-	 * address shows each leaf and carries `parent[i][field][leaf]`.
+	 * A record with only one part to ask for is drawn as that one control, so everything said
+	 * about the record — and about the part submitted for it — is said beside it.
+	 *
+	 * @param list<Element> $children the label, the control and any hidden parts
 	 */
-	private function appendItemView(Element $group, string $name, string $label, mixed $value): void
+	private function wrapAsOne(View\Field $field, object $o, object $control, array $children): Element
 	{
-		if (is_array($value)) {
-			foreach ($value as $key => $leaf) {
-				$childLabel = $label . ' ' . str_replace('_', ' ', (string) $key);
-				$this->appendItemView($group, $name . '[' . $key . ']', $childLabel, $leaf);
+		$messages = $field->messages->whole;
+
+		foreach ($field->messages->parts as $said) {
+			$messages = [...$messages, ...$said];
+		}
+
+		foreach ($children as $child) {
+			if ($child->getAttribute('id') === $control->id) {
+				$child->setAttributes([
+					'aria-invalid' => $field->failed() ? 'true' : null,
+					'aria-describedby' => $this->describedBy($control->id, $messages),
+				]);
 			}
-
-			return;
 		}
 
-		$group->append(new Element('span', ['class' => 'collection-value'])
-			->setText($label . ': ' . (string) ($value ?? '')));
-
-		$group->append(new Element('input', [
-			'type'  => 'hidden',
-			'name'  => $name,
-			'value' => (string) ($value ?? ''),
-		]));
+		return $this->wrapIn(new Element('div', ['class' => 'field']), $field, $o, $control->id, $messages, ...$children);
 	}
 
-	private function label(object $o): Element
+	private function wrap(View\Field $field, object $o, Element|string ...$children): Element
 	{
-		return new Element('label', ['for' => $o->id])->setText($o->label);
+		return $this->wrapIn(new Element('div', ['class' => 'field']), $field, $o, $o->id, $field->messages->whole, ...$children);
 	}
 
-	private function applyGlobalAttributes(Element $element, Field $field, object $o): void
+	/**
+	 * @param list<string> $messages
+	 */
+	private function wrapIn(Element $wrapper, View\Field $field, object $o, string $id, array $messages, Element|string ...$children): Element
 	{
-		$element->setAttributes([
-			'required' => !$field->optional,
-			'readonly' => (bool) $o->readonly,
-			'disabled' => (bool) $o->disabled,
-			'hidden' => (bool) $o->hidden,
-			'autofocus' => (bool) $o->autofocus,
-			// These three emit nothing when null: no token applies (see
-			// FormOptionResolver::autocompleteFor()), and no client-side input hints were
-			// asked for. Element skips null and false attributes.
-			'autocomplete' => $o->autocomplete,
-			'pattern' => $o->pattern ?? null,
-			'inputmode' => $o->inputmode ?? null,
-		]);
+		$wrapper->setAttributes(['data-type' => $field->type, 'data-name' => $o->path]);
 
-		// If the field is hidden, disabled, or readonly, then prevent keyboard focus.
-		if ($o->hidden || $o->disabled || $o->readonly) {
-			$element->setAttribute('tabindex', '-1');
-		}
-	}
-
-	private function applyValue(Element $element, Field $field, object $o): void
-	{
-		if ($field instanceof Field\Password || $field instanceof Field\Passphrase) {
-			return;
-		}
-
-		$value = $o->value ?? $field->resolvedValue->unwrap();
-
-		if ($value === null || $value === '' || is_array($value)) {
-			return;
-		}
-
-		$element->setAttribute('value', (string) $value);
-	}
-
-	private function wrap(string $type, Field $field, object $o, Element|string ...$children): Element
-	{
-		$wrapper = new Element('div', ['class' => 'field', 'data-type' => $type, 'data-name' => $field->name->value]);
-
-		// hidden means "don't show this field at all", including from screen readers, so we hide the entire wrapper including label and errors
+		// Hidden means not shown at all, screen readers included, so the whole wrapper goes —
+		// label and messages too.
 		if ($o->hidden) {
-			$wrapper->setAttribute('hidden', true);
-			$wrapper->setAttribute('tabindex', '-1');
-		}
-
-		// If the field is disabled or readonly, we still show it but prevent keyboard focus on the wrapper (e.g. for screen readers) since the inputs inside will also be non-interactive.
-		if ($o->disabled || $o->readonly) {
+			$wrapper->setAttributes(['hidden' => true, 'tabindex' => '-1']);
+		} elseif ($o->disabled || $o->readonly) {
 			$wrapper->setAttribute('tabindex', '-1');
 		}
 
@@ -1054,55 +880,275 @@ class FormRenderer
 			$wrapper->append($child);
 		}
 
-		$errors = new Element('div', ['class' => 'errors']);
-		$result = $this->fieldResults[$field->name->value] ?? null;
+		return $wrapper->append($this->errors($id, $messages));
+	}
 
-		foreach ($this->validationMessageProvider->errorsFor($field, $result) as $error) {
-			$errors->append(new Element('p')->setText($error));
+	private function wrapPart(View\Field $field, object $po, string $part, Element|string ...$children): Element
+	{
+		$wrapper = new Element('div', ['class' => 'field', 'data-part' => $part, 'data-name' => $po->path, 'hidden' => (bool) $po->hidden]);
+
+		foreach ($children as $child) {
+			$wrapper->append($child);
 		}
 
-		return $wrapper->append($errors);
+		return $wrapper->append($this->errors($po->id, $field->messages->forPart($part)));
 	}
 
 	/**
-	 * Flattens a schema validation result into a (full) field-name => result map,
-	 * including composite sub-field results so each rendered field can find its own.
-	 *
-	 * @return array<string, ValidationResult>
+	 * @param list<string> $messages
 	 */
-	private function indexResults(?SchemaValidationResult $result): array
+	private function errors(string $id, array $messages): Element
 	{
-		if ($result === null) {
-			return [];
+		$errors = new Element('div', ['class' => 'errors', 'id' => $id . '-errors']);
+
+		foreach ($messages as $message) {
+			$errors->append((new Element('p'))->setText($message));
 		}
 
-		$index = [];
-
-		foreach ($result as $fieldResult) {
-			if ($fieldResult instanceof CompositeValidationResult) {
-				$index[$fieldResult->composite->name->value] = $fieldResult;
-
-				foreach ($fieldResult as $subResult) {
-					$index[$subResult->field->name->value] = $subResult;
-				}
-
-				continue;
-			}
-
-			$index[$fieldResult->field->name->value] = $fieldResult;
-		}
-
-		return $index;
+		return $errors;
 	}
 
-	private function hasFileField(Facade $schema): bool
+	/**
+	 * @param array<string, mixed> $attributes
+	 */
+	private function partInput(View\Field $field, object $po, string $part, string $type, ?string $value, bool $required, array $attributes = [], ?string $errorsOf = null): Element
 	{
-		foreach ($schema->fields as $field) {
-			if ($field instanceof Field\File) {
-				return true;
-			}
+		$input = new Element('input', ['type' => $type, 'id' => $po->id, 'name' => $po->input_name, 'value' => $value]);
+		$input->setAttributes($attributes);
+		$this->applyHint($input, $po);
+		$this->applyPartAttributes($input, $field, $po, $part, $required, $errorsOf);
+
+		return $input;
+	}
+
+	/**
+	 * A dropdown of a part's choices, or a text input where the field leaves them open.
+	 *
+	 * @param array<string, string> $choices value => label
+	 */
+	private function partChoice(View\Field $field, object $po, string $part, array $choices, bool $required): Element
+	{
+		$selected = self::scalar($field->part($part));
+
+		if ($choices === []) {
+			return $this->partInput($field, $po, $part, 'text', $selected, $required);
 		}
 
-		return false;
+		$select = new Element('select', ['id' => $po->id, 'name' => $po->input_name]);
+		$this->applyPartAttributes($select, $field, $po, $part, $required);
+		$this->appendOptions($select, $choices, $po->options ?? [], $selected, $po->hint ?? 'Please select an option');
+
+		return $select;
+	}
+
+	/** A part the field has settled: submitted, so the value is whole, but not asked. */
+	private function hiddenPart(object $po, string $value): Element
+	{
+		return new Element('input', ['type' => 'hidden', 'name' => $po->input_name, 'value' => $value]);
+	}
+
+	/**
+	 * @param array<string, string> $choices value => label
+	 * @param array<string, mixed> $labels the caller's option labels (FieldOptions::labelOption())
+	 */
+	private function appendOptions(Element $select, array $choices, array $labels, ?string $selected, string $placeholder): void
+	{
+		$hasSelection = $selected !== null && array_key_exists($selected, $choices);
+
+		// With nothing selected, a placeholder that cannot be chosen: it submits nothing, so a
+		// required choice left alone fails on the server rather than quietly taking the first.
+		if (!$hasSelection) {
+			$select->append((new Element('option', ['value' => '', 'disabled' => true, 'selected' => true, 'hidden' => true]))->setText($placeholder));
+		}
+
+		foreach ($choices as $value => $label) {
+			$value = (string) $value;
+			$select->append((new Element('option', ['value' => $value, 'selected' => $selected === $value]))
+				->setText((string) ($labels[$value]['label'] ?? $label)));
+		}
+	}
+
+	private function label(object $o): Element
+	{
+		return (new Element('label', ['for' => $o->id]))->setText($o->label);
+	}
+
+	/**
+	 * Sets the `placeholder` from the field's hint (see FieldOptions::hint()). Dropdowns use
+	 * the hint as their placeholder option instead.
+	 */
+	private function applyHint(Element $element, object $o): void
+	{
+		if (is_string($o->hint ?? null) && $o->hint !== '') {
+			$element->setAttribute('placeholder', $o->hint);
+		}
+	}
+
+	private function applyLengthLimits(Element $element, View\Field $field): void
+	{
+		$min = $field->bound('minLength');
+		$max = $field->bound('maxLength');
+
+		$element->setAttributes([
+			'minlength' => is_int($min) && $min > 0 ? (string) $min : null,
+			'maxlength' => is_int($max) ? (string) $max : null,
+		]);
+	}
+
+	private function applyFieldAttributes(Element $element, View\Field $field, object $o): void
+	{
+		$this->applyGlobalAttributes($element, $o, $field->isRequired(), $field->failed(), $this->describedBy($o->id, $field->messages->whole));
+	}
+
+	/**
+	 * A part is required to fill in only where the record itself is: an optional address may
+	 * be left out whole, so none of its parts is required.
+	 */
+	private function applyPartAttributes(Element $element, View\Field $field, object $po, string $part, bool $required, ?string $errorsOf = null): void
+	{
+		$this->applyGlobalAttributes(
+			$element,
+			$po,
+			$required && $field->isRequired(),
+			$field->failedOn($part),
+			$this->describedBy($errorsOf ?? $po->id, $field->messages->forPart($part)),
+		);
+	}
+
+	private function applyGlobalAttributes(Element $element, object $o, bool $required, bool $invalid, ?string $describedBy): void
+	{
+		$element->setAttributes([
+			'required' => $required,
+			'readonly' => (bool) $o->readonly,
+			'disabled' => (bool) $o->disabled,
+			'hidden' => (bool) $o->hidden,
+			'autofocus' => (bool) $o->autofocus,
+			// Null emits nothing: no token applies (FormOptionResolver::autocompleteFor()).
+			'autocomplete' => $o->autocomplete,
+			'aria-invalid' => $invalid ? 'true' : null,
+			'aria-describedby' => $describedBy,
+		]);
+
+		if ($o->hidden || $o->disabled || $o->readonly) {
+			$element->setAttribute('tabindex', '-1');
+		}
+	}
+
+	/**
+	 * @param list<string> $messages
+	 */
+	private function describedBy(string $id, array $messages): ?string
+	{
+		return $messages === [] ? null : $id . '-errors';
+	}
+
+	private function strengthMeter(View\Field $field): ?Element
+	{
+		$tier = $field->strength === null ? null : Strength::tryFrom($field->strength);
+
+		if ($tier === null) {
+			return null;
+		}
+
+		$tiers = Strength::cases();
+
+		return (new Element('meter', [
+			'class' => 'mf-strength',
+			'min' => '0',
+			'max' => (string) count($tiers),
+			'value' => (string) ((int) array_search($tier, $tiers, true) + 1),
+		]))->setText($tier->value);
+	}
+
+	/**
+	 * The inclusive range a temporal field allows. A day is the smallest step a date takes, so
+	 * a date's exclusive bounds become the days just inside them; a time's cannot be written
+	 * exactly, and are left to the server.
+	 *
+	 * @return array{0: ?string, 1: ?string}
+	 */
+	private function rangeOf(View\Field $field): array
+	{
+		$min = self::scalar($field->bound('from'));
+		$max = self::scalar($field->bound('through'));
+
+		if ($field->type === 'date') {
+			$min ??= self::shiftDate($field->bound('after'), '+1 day');
+			$max ??= self::shiftDate($field->bound('until'), '-1 day');
+		}
+
+		return [$min, $max];
+	}
+
+	/**
+	 * The `step` for a temporal field's interval: days for a date, seconds otherwise. Nothing
+	 * where the browser's own step already matches (a day, a minute) or where the interval
+	 * cannot be written as one (a month).
+	 */
+	private function stepOf(View\Field $field): ?string
+	{
+		$interval = $field->bound('interval');
+
+		if (!is_string($interval)) {
+			return null;
+		}
+
+		try {
+			$interval = new DateInterval($interval);
+		} catch (\Exception) {
+			return null;
+		}
+
+		if ($interval->y !== 0 || $interval->m !== 0) {
+			return null;
+		}
+
+		if ($field->type === 'date') {
+			return $interval->h === 0 && $interval->i === 0 && $interval->s === 0 && $interval->d > 1 ? (string) $interval->d : null;
+		}
+
+		$seconds = $interval->d * 86400 + $interval->h * 3600 + $interval->i * 60 + $interval->s;
+
+		return $seconds > 0 && $seconds !== 60 ? (string) $seconds : null;
+	}
+
+	private static function shiftDate(mixed $date, string $by): ?string
+	{
+		if (!is_string($date)) {
+			return null;
+		}
+
+		$parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+
+		return $parsed === false ? null : $parsed->modify($by)->format('Y-m-d');
+	}
+
+	private static function stepForScale(mixed $scale): string
+	{
+		if (!is_int($scale) || $scale < 0) {
+			return 'any';
+		}
+
+		return $scale === 0 ? '1' : '0.' . str_repeat('0', $scale - 1) . '1';
+	}
+
+	/**
+	 * HTML's `pattern` is a JavaScript expression anchored at both ends. A PCRE written
+	 * between slashes with no flags, or only `u`, reads the same there; anything else would
+	 * mean something different, so it is left to the server.
+	 */
+	private static function htmlPattern(mixed $pcre): ?string
+	{
+		return is_string($pcre) && preg_match('~^/(.*)/u?$~s', $pcre, $match) === 1 ? $match[1] : null;
+	}
+
+	private static function scalar(mixed $value): ?string
+	{
+		return is_scalar($value) && !is_bool($value) && $value !== '' ? (string) $value : null;
+	}
+
+	private static function camel(string $part): string
+	{
+		return lcfirst(str_replace('_', '', ucwords($part, '_')));
 	}
 }

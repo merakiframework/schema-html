@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Meraki\Schema\Html;
 
-use Meraki\Schema\Facade;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\UploadedFileInterface;
 use PHPUnit\Framework\TestCase;
@@ -137,24 +136,5 @@ final class InputTest extends TestCase
 			['name' => 'cv.pdf', 'type' => 'application/pdf', 'size' => 2048],
 			$input->get('resume')->toArray(),
 		);
-	}
-
-	#[Test]
-	public function its_array_form_feeds_schema_validation(): void
-	{
-		$schema = new Facade('checkout');
-		$schema->addMoneyField('price', ['AUD' => 2])->minOf('AUD', '0.00');
-		$schema->addBooleanField('subscribe')->makeOptional();
-		$schema->addEmailAddressField('email')->makeOptional();
-
-		$input = new Input([
-			'price' => ['currency' => 'AUD', 'amount' => '1500'],
-			'subscribe' => 'on',
-			'email' => '',
-		]);
-
-		$result = $schema->validate($input->toArray());
-
-		$this->assertFalse($result->anyFailed());
 	}
 }

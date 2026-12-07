@@ -6,11 +6,11 @@ namespace Meraki\Schema\Html\Wizard;
 /**
  * A named set of related fields. Groups are presentation-only (defined on
  * {@see \Meraki\Schema\Html\FormOptions}). How a group is wrapped is its
- * {@see Container} (inherits the form's default when unset); the form's *flow*
- * decides whether groups render one-per-request (stepped) or all on one page.
+ * {@see Container} (inherits the form's default when unset). Every group is drawn on
+ * one page; drawing them one step at a time comes with the wizard.
  *
- * The container-config properties are mutable so {@see GroupOptions}/
- * {@see ConfirmationOptions} can configure them fluently.
+ * The container-config properties are mutable so {@see GroupOptions} can configure
+ * them fluently.
  */
 final class Group
 {

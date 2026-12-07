@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Meraki\Schema\Html;
 
-use Meraki\Schema\Facade;
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\Group;
@@ -18,10 +17,6 @@ final class FormOptionsTest extends TestCase
 	#[Test]
 	public function it_builds_a_nested_options_array(): void
 	{
-		$schema = new Facade('signup');
-		$schema->addEmailAddressField('email');
-		$schema->addTextField('bio');
-
 		$options = (new FormOptions())->postTo('/signup');
 		$options->configureOptionsFor('email')->label('Your email');
 		$options->configureOptionsFor('bio')->renderAsTextarea()->readonly();
@@ -54,9 +49,6 @@ final class FormOptionsTest extends TestCase
 	#[Test]
 	public function can_configure_composite_field_options(): void
 	{
-		$schema = new Facade('signup');
-		$schema->addMoneyField('price', ['AUD' => 2]);
-
 		$options = new FormOptions();
 		$options->configureOptionsFor('price')->configureOptionsFor('amount')->label('Enter Amount');
 		$options->configureOptionsFor('price')->configureOptionsFor('currency')->renderAsDropdown()->labelOption('AUD', 'A$');

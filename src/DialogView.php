@@ -5,8 +5,8 @@ namespace Meraki\Schema\Html;
 
 /**
  * Renders a {@see Dialog} as native, no-JS markup: a `show-modal` invoker button,
- * the `<dialog>` (with the given body), and `close`/submit action buttons. Shared by
- * field-level rendering ({@see FormRenderer}) and the wizard ({@see Wizard\Renderer}).
+ * the `<dialog>` (with the given body), and `close`/submit action buttons. Used by
+ * {@see FormRenderer} for a field revealed in a dialog and for a group drawn as one.
  *
  * Open/close uses the HTML command-invoker API (`command`/`commandfor`); browsers
  * without it need the host-supplied `invokers-polyfill` (this library ships no JS).

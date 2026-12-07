@@ -3,8 +3,6 @@ declare(strict_types=1);
 
 namespace Meraki\Schema\Html;
 
-use Meraki\Schema\Field;
-
 enum Renderer: string
 {
 	case Composite = 'composite';
@@ -25,33 +23,38 @@ enum Renderer: string
 	case ButtonGroup = 'buttongroup';
 	case Dropdown = 'dropdown';
 
-	/** @return self[] */
-	public static function validFor(Field $field): array
+	/**
+	 * The renderers a field of this type can be drawn with. Empty for a type this library does
+	 * not know, which a port drawing its own type is free to render however it likes.
+	 *
+	 * @return list<self>
+	 */
+	public static function validFor(View\Field $field): array
 	{
-		return match (true) {
-			$field instanceof Field\Composite => [self::Composite],
-			$field instanceof Field\Text => [self::Text, self::Textarea],
-			$field instanceof Field\Enum => [self::Radio, self::RadioGroup, self::ButtonGroup, self::Dropdown],
-			$field instanceof Field\Boolean => [self::Checkbox],
-			$field instanceof Field\EmailAddress => [self::Email],
-			$field instanceof Field\Number => [self::Number, self::Text],
-			$field instanceof Field\PhoneNumber => [self::Tel],
-			$field instanceof Field\Uri => [self::Url],
-			$field instanceof Field\Date => [self::Date],
-			$field instanceof Field\DateTime => [self::DateTimeLocal],
-			$field instanceof Field\Time => [self::Time],
-			$field instanceof Field\File => [self::File],
-			$field instanceof Field\Password,
-			$field instanceof Field\Passphrase => [self::Password],
-			$field instanceof Field\Name,
-			$field instanceof Field\Duration,
-			$field instanceof Field\Uuid,
-			$field instanceof Field\Variant => [self::Text],
+		return match ($field->type) {
+			'address', 'collection', 'credit-card', 'money', 'phone-number' => [self::Composite],
+			'text' => [self::Text, self::Textarea],
+			'enum' => [self::Radio, self::RadioGroup, self::ButtonGroup, self::Dropdown],
+			'boolean' => [self::Checkbox],
+			'email-address' => [self::Email],
+			'number' => [self::Number, self::Text],
+			'uri' => [self::Url],
+			'date' => [self::Date],
+			'date-time' => [self::DateTimeLocal],
+			'time' => [self::Time],
+			'slot' => match ($field->setting('slotType')) {
+				'date' => [self::Date],
+				'time' => [self::Time],
+				default => [self::DateTimeLocal],
+			},
+			'file' => [self::File],
+			'password' => [self::Password],
+			'name', 'duration', 'uuid' => [self::Text],
 			default => [],
 		};
 	}
 
-	public static function isValidForField(Renderer $renderer, Field $field): bool
+	public static function isValidFor(self $renderer, View\Field $field): bool
 	{
 		return in_array($renderer, self::validFor($field), true);
 	}

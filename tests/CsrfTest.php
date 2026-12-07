@@ -3,14 +3,13 @@ declare(strict_types=1);
 
 namespace Meraki\Schema\Html;
 
-use Meraki\Schema\Facade;
+use Meraki\Schema\SchemaValidationResult;
 use Meraki\Schema\Html\Csrf\Guard;
 use Meraki\Schema\Html\Csrf\SignedToken;
 use Meraki\Schema\Html\Csrf\SynchroniserToken;
 use Meraki\Schema\Html\Csrf\TokenMismatch;
 use Meraki\Schema\Html\Csrf\TokenProvider;
 use Meraki\Schema\Html\Wizard\InMemoryStorage;
-use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -25,14 +24,14 @@ use InvalidArgumentException;
 #[CoversClass(TokenMismatch::class)]
 #[CoversClass(FormOptions::class)]
 #[CoversClass(FormRenderer::class)]
-final class CsrfTest extends TestCase
+final class CsrfTest extends HtmlTestCase
 {
-	private function schema(): Facade
+	private function schema(): SchemaValidationResult
 	{
-		$schema = new Facade('signup');
-		$schema->addNameField('name');
+		$schema = $this->definition('signup');
+		$schema->add($schema->createNameField('name'));
 
-		return $schema;
+		return $schema->resolve();
 	}
 
 	private function synchroniser(): SynchroniserToken

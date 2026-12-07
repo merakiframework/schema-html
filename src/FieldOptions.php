@@ -175,24 +175,8 @@ final class FieldOptions implements Options
 	}
 
 	/**
-	 * For a collection field: render the "add one" blank item form inside a no-JS
-	 * dialog opened by a `{trigger}` button; `{confirm}` adds the item.
-	 */
-	public function addInDialog(string $trigger = 'Add', string $confirm = 'Add', bool $open = false): self
-	{
-		// Distinct key from revealWithDialog()'s 'dialog' so the whole collection isn't
-		// itself wrapped in a field-dialog — only the "add one" form goes in a dialog.
-		$this->root->setNestedValue([...$this->path, 'addDialog'], [
-			'trigger' => $trigger,
-			'confirm' => $confirm,
-			'open'    => $open,
-		]);
-		return $this;
-	}
-
-	/**
-	 * For a collection field: when a new (blank) item is shown, prefill these sub-field
-	 * (local) names from the first existing item — convenient defaults, still editable.
+	 * For a collection field: when a new (blank) row is shown, prefill these template fields
+	 * from the first existing row — convenient defaults, still editable.
 	 */
 	public function inheritInNewItems(string ...$localNames): self
 	{
