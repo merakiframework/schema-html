@@ -29,7 +29,7 @@ final class RecordRenderTest extends HtmlTestCase
 		$this->one($html, 'input[type=hidden][name="mobile[country]"][value=AU]');
 		$number = $this->one($html, 'input[type=tel][name="mobile[number]"][required]');
 		$this->assertSame('tel', $number->getAttribute('autocomplete'));
-		$this->assertSame('Phone Number', $this->one($html, "label[for=\"{$number->getAttribute('id')}\"]")->textContent);
+		$this->assertSame('Mobile', $this->one($html, "label[for=\"{$number->getAttribute('id')}\"]")->textContent);
 		$this->assertNone($html, 'fieldset');
 	}
 
@@ -41,7 +41,7 @@ final class RecordRenderTest extends HtmlTestCase
 
 		$html = $this->draw($schema->resolve((object) ['mobile' => (object) ['number' => '021 123 4567', 'country' => 'NZ']]));
 
-		$this->assertSame('Phone Number', $this->one($html, 'fieldset[data-name=mobile] > legend')->textContent);
+		$this->assertSame('Mobile', $this->one($html, 'fieldset[data-name=mobile] > legend')->textContent);
 		$this->assertStringContainsString('<option value="NZ" selected>New Zealand</option>', $html);
 		$this->assertSame('021 123 4567', $this->one($html, 'input[name="mobile[number]"]')->getAttribute('value'));
 	}
