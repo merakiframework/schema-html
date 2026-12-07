@@ -6,7 +6,7 @@
  *
  * then open http://localhost:8000/. It shows:
  *   - one group per step, the answers so far carried in hidden inputs (no session needed);
- *   - a rule: only the way the user chose to be contacted is required;
+ *   - a rule: only the way the user chose to be contacted is asked for — the other is left out;
  *   - a lessons list, grown and shrunk with Add and Remove without leaving its step;
  *   - an optional note revealed with <details>, and terms that must be accepted;
  *   - a review listing every answer, in a dialog over the whole (still editable) form.
@@ -43,10 +43,11 @@ function booking(): Definition
 	);
 
 	// The rules run on the answers so far, so the second step is drawn as the first left it:
-	// the contact the user did not choose is optional, and set aside if they fill it in anyway.
+	// the contact the user did not choose is ignored, so it is not drawn, not checked, and not
+	// handed over at the end.
 	$schema->addRules(
-		$schema->when($method)->notEquals('email')->then($email->makeOptional())->thenIgnore($email),
-		$schema->when($method)->notEquals('phone')->then($phone->makeOptional())->thenIgnore($phone),
+		$schema->when($method)->notEquals('email')->thenIgnore($email),
+		$schema->when($method)->notEquals('phone')->thenIgnore($phone),
 	);
 
 	return $schema;

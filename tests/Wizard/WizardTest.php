@@ -158,7 +158,7 @@ final class WizardTest extends HtmlTestCase
 		$method = $schema->createEnumField('contact_method', ['email', 'phone']);
 		$email = $schema->createEmailAddressField('email_address');
 		$schema->add($method, $email);
-		$schema->addRule($schema->when($method)->notEquals('email')->then($email->makeOptional())->thenIgnore($email));
+		$schema->addRule($schema->when($method)->notEquals('email')->then($email->makeOptional()));
 
 		$options = new FormOptions();
 		$options->group('How', ['contact_method']);

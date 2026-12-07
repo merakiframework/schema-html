@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Meraki\Schema\Html\Wizard;
 
+use Meraki\Schema\Field\Unreceived;
 use Meraki\Schema\Html\Element;
 
 /**
@@ -62,6 +63,12 @@ final class HiddenFieldStore implements InPageStore
 			// A ticked box goes back as a browser sends it, so the next request reads it the same
 			// way; an unticked one is sent as nothing, as a browser would.
 			if ($value === null || $value === '' || $value === false) {
+				continue;
+			}
+
+			// An upload that never arrived is nothing to carry: the step that asks for the file
+			// draws its input again, empty, as a browser always draws a file input.
+			if ($value instanceof Unreceived) {
 				continue;
 			}
 

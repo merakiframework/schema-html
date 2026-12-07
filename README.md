@@ -48,6 +48,8 @@ $result = $schema->validate($submission->data, locale: 'en', messages: $wording)
 
 if ($result->anyFailed()) {
     echo $renderer->render($result, $options);
+} else {
+    save($submission->withoutIgnored($result)->data);   // less anything a rule ignored
 }
 ```
 
@@ -70,6 +72,14 @@ Rules run in the core, on the server. A rule that makes a field optional or narr
 limits shows in the form the next time it is drawn, which is after the next submission.
 Nothing runs in the browser.
 
+A rule that ignores a field (`thenIgnore()`) takes it out of the form. The field is not
+drawn, and neither is a group whose every field was ignored. In a collection each row
+draws only the fields its own rules left in. Nothing is asked of an ignored field, so
+hiding it never hides something the user has to fix. The browser may still send a value
+for it, if the field was drawn before the answer that ignores it. The core judges that
+value on nothing, and `Submission::withoutIgnored($result)` leaves it out of what you
+save. A field a rule only made optional is still drawn.
+
 ## What comes from the resolution
 
 The form is drawn from what each field's entry says *after* rules ran, never from the
@@ -88,6 +98,7 @@ definition alone:
 | a part's own requirement | `required` on that part, only when the field is required too |
 | a part a country does not use | left out |
 | a single allowed country or currency | settled: hidden, and still submitted |
+| a field a rule ignored (`ignored`) | not drawn; nor is a group or step whose every field was ignored |
 | messages, whole or per part | `<div class="errors">` beside the field or part, with `aria-invalid` and `aria-describedby` |
 
 What was submitted is filled back in, except a password, a card number and a security
@@ -236,6 +247,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
   whole schema, so a rule sees every answer so far, but later steps are not answered
   yet. A later step is drawn as the earlier answers left it.
 - **Back and Update check nothing.** Add and Remove in a collection stay on the step.
+- **A step whose every field a rule ignored is skipped**, going forward, going back, and
+  at the start. It is judged against the answers so far, so the step is asked again
+  once the answer that ignored its fields changes. The last step left to ask shows
+  Submit (or leads to the review), and the first shows no Back.
+- **An ignored answer is dropped** from the answers so far as soon as a rule ignores it,
+  in the page or on the server. It is never on the review or in `$result->data`, and
+  switching back asks for it afresh.
 - **The last step checks everything together.** That can fail on an earlier step's
   field, when a later answer switched a rule on. By default the whole form is drawn with
   every message (on the review's step, when there is one).
@@ -266,6 +284,9 @@ A store keeps the answers between requests, exactly as the browser sent them:
 A wizard whose schema asks for a password or a card refuses either hidden-field store
 with `Wizard\SecretInPage`, because the secret would sit in a hidden input on every page
 after the step that asked for it. Use `SessionStore` for those.
+
+An upload that never arrived is never carried: the step that asks for the file draws its
+input again.
 
 ## Drawing a type your own way
 
@@ -317,6 +338,27 @@ $input = Input::fromGlobals();                 // $_POST + $_FILES
 $input = Input::fromPsrRequest($request);      // PSR-7 parsed body + uploads
 $input = new Input([...]);                     // already-merged array (tests)
 ```
+
+### When an upload fails
+
+An upload that never arrived is not passed on as file details, because a partial
+upload's name, type and size look fine and it would pass. What happens depends on who
+can fix it:
+
+| PHP's error | What `Input` does | What the user sees |
+|---|---|---|
+| `UPLOAD_ERR_NO_FILE` | leaves the field out | "required", if it is |
+| `UPLOAD_ERR_INI_SIZE`, `UPLOAD_ERR_FORM_SIZE` | hands on `Unreceived::oversized()` | the pack's `File.shape.oversized` |
+| `UPLOAD_ERR_PARTIAL` | hands on `Unreceived::interrupted()` | the pack's `File.shape.interrupted` |
+| `UPLOAD_ERR_NO_TMP_DIR`, `CANT_WRITE`, `EXTENSION` | raises `UploadFailed` | your server error page |
+
+Either kind of `Unreceived` fails the field, even an optional one, because the user did
+send something. The last row is the server's fault rather than the user's: every upload
+fails until it is fixed, so let `UploadFailed` reach your error handler and be logged.
+`$e->field` names the input and `$e->error` is PHP's code.
+
+This decides what the user is told. It does not move a file: check `UPLOAD_ERR_OK` (or
+`UploadedFileInterface::getError()`) yourself before you do.
 
 `Submission::read($input, $form)` then turns it into what `validate()` takes, reading
 it against the form so it knows what shape each field takes:
@@ -400,9 +442,14 @@ user-correctable: answer 403 (or 419), don't draw the form again.
   `true`) and the passing `resolution`.
 - A wizard refuses steps that leave a field out (1.x drew it on no step), and refuses a
   hidden-field store for a schema with a password or a card.
-- Steps are no longer skipped when a rule hides all their fields. The core's rules make
-  a field optional or ignore it, and do not hide it.
+- A field is hidden when a rule ignored it (`thenIgnore()`), not when a rule made it
+  optional as `HideOptionalFieldsResolvedByRules` did. A rule that means "not asked
+  here" should ignore the field. The core no longer needs it made optional as well. A
+  step whose every field is hidden is skipped, as in 1.x.
 - `Action::fromRequest()` is gone.
+- A failed upload is no longer passed on as file details, and `Input` raises
+  `UploadFailed` for one the server could not store. See
+  [When an upload fails](#when-an-upload-fails).
 
 ## Examples
 

@@ -32,6 +32,11 @@ use Meraki\Schema\SchemaValidationResult;
  * only be on an earlier step's field — a rule a later answer switched on — and is shown as
  * {@see FormOptions::onFinalFailure()} says.
  *
+ * A field the rules ignored is not drawn, and a step whose every field they ignored is passed
+ * over going forward or back, so the last step left to ask is the one that finishes. An answer
+ * they ignored is dropped from the answers so far as soon as it is ignored, so it is never
+ * listed on the review or handed over at the end.
+ *
  * The answers so far live in the {@see StateStore}, exactly as the request sent them; they are
  * shaped for the core ({@see Submission}) only to be judged. A prefill is one user's data, so
  * it is never kept: pass it to every call.
@@ -70,7 +75,9 @@ final class Form
 	 */
 	public function start(?object $prefilledWith = null): string
 	{
-		return $this->draw($this->schema->resolve(null, $prefilledWith), new State());
+		$form = View\Form::of($this->schema->resolve(null, $prefilledWith));
+
+		return $this->draw($form, new State($this->steps->first($form)));
 	}
 
 	/**
@@ -91,16 +98,19 @@ final class Form
 		$index = $this->steps->clamp($loaded->currentStepIndex);
 		$whole = ($meta['whole'] ?? null) !== null;
 		$state = new State($index, $this->forgettingUnsent($loaded->data, $sent, $index, $whole), $whole);
-		$data = Submission::read($state->data, $this->blank)->data;
+		$submission = Submission::read($state->data, $this->blank);
+		$data = $submission->data;
 
 		if (str_starts_with($action, 'add:') || str_starts_with($action, 'remove:') || $action === Action::Update->value) {
 			return $this->page($this->schema->resolve($data, $prefilledWith), $state);
 		}
 
 		if ($action === Action::Back->value) {
-			$to = $whole || $this->steps->isReview($index) ? $this->steps->lastAsking() : $index - 1;
+			$resolved = $this->schema->resolve($data, $prefilledWith);
+			$form = View\Form::of($resolved);
+			$to = $whole || $this->steps->isReview($index) ? $this->steps->last($form) : $this->steps->before($index, $form);
 
-			return $this->page($this->schema->resolve($data, $prefilledWith), $state->movedTo($to));
+			return $this->page($resolved, $state->movedTo($to ?? $index));
 		}
 
 		$result = $this->schema->validate($data, $prefilledWith, locale: $locale, messages: $this->messages);
@@ -110,7 +120,7 @@ final class Form
 			return match (true) {
 				$this->steps->firstFailing($checked) !== null => $this->page($result, $state->showingWholeFormOn($index)),
 				$whole && $this->steps->review !== null => $this->page($result, $state->movedTo($this->steps->reviewIndex() ?? $index)),
-				default => Result::completed($result, $data),
+				default => Result::completed($result, $submission->withoutIgnored($result)->data),
 			};
 		}
 
@@ -118,8 +128,10 @@ final class Form
 			return $this->page($result, $state->movedTo($index));
 		}
 
-		if ($index < $this->steps->lastAsking()) {
-			return $this->page($this->schema->resolve($data, $prefilledWith), $state->movedTo($index + 1));
+		$next = $this->steps->after($index, $checked);
+
+		if ($next !== null) {
+			return $this->page($this->schema->resolve($data, $prefilledWith), $state->movedTo($next));
 		}
 
 		$failing = $this->steps->firstFailing($checked);
@@ -132,7 +144,7 @@ final class Form
 
 		return $this->steps->review !== null
 			? $this->page($result, $state->movedTo($this->steps->reviewIndex() ?? $index))
-			: Result::completed($result, $data);
+			: Result::completed($result, $submission->withoutIgnored($result)->data);
 	}
 
 	/**
@@ -194,13 +206,20 @@ final class Form
 		}
 	}
 
+	/**
+	 * The page for a resolution of the answers so far, which lose any answer it says was ignored:
+	 * nothing is kept of a field the rules took out, in the page or on the server, so switching
+	 * back asks for it afresh.
+	 */
 	private function page(SchemaValidationResult $resolution, State $state): Result
 	{
-		return Result::render($this->draw($resolution, $state));
+		$form = View\Form::of($resolution);
+
+		return Result::render($this->draw($form, $state->withData(Submission::requestWithoutIgnored($state->data, $form))));
 	}
 
-	private function draw(SchemaValidationResult $resolution, State $state): string
+	private function draw(View\Form $form, State $state): string
 	{
-		return $this->renderer->render(View\Form::of($resolution), $this->options, $this->steps, $this->store, $state);
+		return $this->renderer->render($form, $this->options, $this->steps, $this->store, $state);
 	}
 }

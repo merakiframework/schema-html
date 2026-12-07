@@ -9,9 +9,13 @@ use Meraki\Schema\SchemaValidationResult;
  * Draws a resolution as a single-page HTML `<form>`.
  *
  * Everything about the form at this moment comes from the resolution: which fields are
- * required once the rules have run, what was given, the limits each constraint applied, and
- * the messages to show — already in the user's language. The renderer decides only how that
- * looks. It holds no rule logic, so a field a rule changes is redrawn on the next round trip.
+ * required once the rules have run, which the rules ignored, what was given, the limits each
+ * constraint applied, and the messages to show — already in the user's language. The renderer
+ * decides only how that looks. It holds no rule logic, so a field a rule changes is redrawn on
+ * the next round trip.
+ *
+ * A field the rules ignored is not drawn, nor a group whose every field they ignored: nothing
+ * is asked of it, so there is nothing to show.
  *
  * Each field is drawn by the {@see Control} for its type, through {@see FieldDrawer}; groups are
  * framed by {@see GroupFrame}. To draw one step at a time, use {@see Wizard\Form}.
@@ -41,7 +45,9 @@ class FormRenderer
 			$this->drawGroupedInto($element, $form, $options, $drawing);
 		} else {
 			foreach ($form->fields as $field) {
-				$element->append($this->fields->draw($field, $options->fields[$field->name] ?? [], $drawing));
+				if (!$field->ignored) {
+					$element->append($this->fields->draw($field, $options->fields[$field->name] ?? [], $drawing));
+				}
 			}
 		}
 
@@ -102,25 +108,28 @@ class FormRenderer
 	/**
 	 * Every group in order, each in its frame, then any field no group names — left out, it
 	 * would never be submitted. A confirmation group belongs to a wizard and has nothing to
-	 * show on one page.
+	 * show on one page, and a group whose every field the rules ignored has nothing to ask.
 	 */
 	private function drawGroupedInto(Element $element, View\Form $form, FormOptions $options, Control\Drawing $drawing): void
 	{
 		$grouped = [];
 
 		foreach ($options->groups as $index => $group) {
-			if ($group->confirmation) {
+			$named = array_filter(array_map($form->field(...), $group->fieldNames));
+
+			foreach ($named as $field) {
+				$grouped[$field->name] = true;
+			}
+
+			if ($group->confirmation || $form->ignoredEvery($group->fieldNames)) {
 				continue;
 			}
 
 			$elements = [];
 
-			foreach ($group->fieldNames as $name) {
-				$field = $form->field($name);
-
-				if ($field !== null) {
-					$elements[] = $this->fields->draw($field, $options->fields[$name] ?? [], $drawing);
-					$grouped[$name] = true;
+			foreach ($named as $field) {
+				if (!$field->ignored) {
+					$elements[] = $this->fields->draw($field, $options->fields[$field->name] ?? [], $drawing);
 				}
 			}
 
@@ -128,7 +137,7 @@ class FormRenderer
 		}
 
 		foreach ($form->fields as $field) {
-			if (!isset($grouped[$field->name])) {
+			if (!isset($grouped[$field->name]) && !$field->ignored) {
 				$element->append($this->fields->draw($field, $options->fields[$field->name] ?? [], $drawing));
 			}
 		}
