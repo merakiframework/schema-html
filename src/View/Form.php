@@ -94,6 +94,19 @@ final readonly class Form
 		return null;
 	}
 
+	/**
+	 * Whether the rules ignored every one of these fields, so a group or step of them has
+	 * nothing to ask. A name the form lacks is passed over; naming none it has is not "every".
+	 *
+	 * @param list<string> $names
+	 */
+	public function ignoredEvery(array $names): bool
+	{
+		$named = array_filter(array_map($this->field(...), $names));
+
+		return $named !== [] && array_all($named, static fn(Field $field): bool => $field->ignored);
+	}
+
 	/** Whether the form asks for a file anywhere — a collection's rows included — and so must be sent multipart. */
 	public function hasFileField(): bool
 	{

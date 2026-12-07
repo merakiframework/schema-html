@@ -23,6 +23,13 @@ use stdClass;
  *
  * It shapes and decides nothing else. A value of the wrong shape is passed on for the core to
  * refuse, so what the user hears about it is the core's message, not this class's.
+ *
+ * Once judged, what is kept is what the rules left in: an answer to a field they ignored was
+ * not asked for, so it is not saved either.
+ *
+ *     if (!$result->anyFailed()) {
+ *         save($submission->withoutIgnored($result)->data);
+ *     }
  */
 final readonly class Submission
 {
@@ -56,6 +63,51 @@ final readonly class Submission
 		}
 
 		return new self($data, $action);
+	}
+
+	/**
+	 * The same answers less any the rules ignored when they were judged, a row's included: the
+	 * browser may still have sent one — a field drawn before the answer that ignores it was
+	 * given — and the core judged it on nothing.
+	 *
+	 * @param SchemaValidationResult|array<string, mixed>|View\Form $judged the `validate()` (or
+	 *        `resolve()`) of this submission's data
+	 */
+	public function withoutIgnored(SchemaValidationResult|array|View\Form $judged): self
+	{
+		return new self(self::leftIn($this->data, View\Form::of($judged)->fields), $this->action);
+	}
+
+	/**
+	 * @param list<View\Field> $fields the judged entries these answers were given for
+	 */
+	private static function leftIn(stdClass $answers, array $fields): stdClass
+	{
+		$kept = clone $answers;
+
+		foreach ($fields as $field) {
+			if ($field->ignored) {
+				unset($kept->{$field->name});
+
+				continue;
+			}
+
+			$rows = $kept->{$field->name} ?? null;
+
+			if ($field->type !== 'collection' || !is_array($rows)) {
+				continue;
+			}
+
+			foreach ($field->rows as $row) {
+				if (($rows[$row->key] ?? null) instanceof stdClass) {
+					$rows[$row->key] = self::leftIn($rows[$row->key], $row->fields);
+				}
+			}
+
+			$kept->{$field->name} = $rows;
+		}
+
+		return $kept;
 	}
 
 	/**

@@ -10,6 +10,10 @@ use Meraki\Schema\Html\View;
  * A wizard's groups read as steps: one step per group, in order, then the review when there
  * is one. Checked once, when the wizard is built, against the schema's fields.
  *
+ * A step whose every field the rules ignored has nothing to ask, so moving between steps passes
+ * over it. Which steps those are is judged against a resolution of the answers so far, so the
+ * same step is asked once the answer that took its fields out changes.
+ *
  * @internal used by {@see Form} and {@see StepRenderer}
  */
 final readonly class Steps
@@ -81,6 +85,48 @@ final readonly class Steps
 	public function lastAsking(): int
 	{
 		return count($this->asking) - 1;
+	}
+
+	/** Whether the rules ignored every field a step asks for, leaving it nothing to ask. */
+	public function skips(int $index, View\Form $form): bool
+	{
+		return $form->ignoredEvery($this->fieldsOn($index));
+	}
+
+	/** The first step with something to ask — the first step, should the rules leave none. */
+	public function first(View\Form $form): int
+	{
+		return $this->after(-1, $form) ?? 0;
+	}
+
+	/** The last step with something to ask — the last step, should the rules leave none. */
+	public function last(View\Form $form): int
+	{
+		return $this->before(count($this->asking), $form) ?? $this->lastAsking();
+	}
+
+	/** The next step with something to ask, or null when none is left before the end. */
+	public function after(int $index, View\Form $form): ?int
+	{
+		for ($next = $index + 1; $next <= $this->lastAsking(); $next++) {
+			if (!$this->skips($next, $form)) {
+				return $next;
+			}
+		}
+
+		return null;
+	}
+
+	/** The step with something to ask before this one, or null when none comes before it. */
+	public function before(int $index, View\Form $form): ?int
+	{
+		for ($previous = min($index, count($this->asking)) - 1; $previous >= 0; $previous--) {
+			if (!$this->skips($previous, $form)) {
+				return $previous;
+			}
+		}
+
+		return null;
 	}
 
 	/** The review's index, or null when the wizard has none. */

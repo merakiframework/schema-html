@@ -18,16 +18,18 @@ use Meraki\Schema\Html\View;
  * failed — the whole form.
  *
  * - **A step** draws its group's fields in the group's frame, with Back and Next (Submit on the
- *   last step when there is no review). A dialog's confirm button moves on; a disclosure starts
- *   open.
+ *   last step left to ask when there is no review; no Back when no step is left before it). A
+ *   dialog's confirm button moves on; a disclosure starts open.
  * - **The review** lists every answer under its label with Back and Submit, or, drawn as a
  *   dialog, puts that list in a dialog over the whole form with Back and Update beneath.
  * - **The whole form** draws every step's fields, each group as a fieldset so nothing that
  *   failed is hidden in a closed frame, with Back, Update and Submit (Next when the review is
  *   still to come).
  *
- * Every answer not drawn as an input travels in the page through the {@see StateStore}.
- * Like {@see FormRenderer}, it decides only how things look; {@see Form} decides which page.
+ * A field the rules ignored is drawn nowhere — not as an input, not on the review — and the whole
+ * form leaves out a step whose every field they ignored. Every answer not drawn as an input on
+ * another step travels in the page through the {@see StateStore}. Like {@see FormRenderer}, it
+ * decides only how things look; {@see Form} decides which page.
  */
 final readonly class StepRenderer
 {
@@ -76,7 +78,7 @@ final readonly class StepRenderer
 	{
 		$group = $steps->asking[$index];
 		$container = $group->containerOr($options->defaultContainer);
-		$finishes = $index === $steps->lastAsking() && $steps->review === null;
+		$finishes = $steps->after($index, $form) === null && $steps->review === null;
 
 		$element->append($this->frame->around(
 			$group,
@@ -90,7 +92,7 @@ final readonly class StepRenderer
 		));
 
 		$element->append(self::nav(
-			$index > 0 ? self::back() : null,
+			$steps->before($index, $form) !== null ? self::back() : null,
 			$finishes ? self::button(Action::Submit, 'Submit') : self::button(Action::Next, 'Next'),
 		));
 	}
@@ -137,7 +139,9 @@ final readonly class StepRenderer
 	private function everyField(Element $element, View\Form $form, FormOptions $options, Steps $steps, Control\Drawing $drawing): void
 	{
 		foreach ($steps->asking as $index => $group) {
-			$element->append($this->frame->around($group, $index, Container::Fieldset, $this->drawn($group, $form, $options, $drawing), $drawing));
+			if (!$steps->skips($index, $form)) {
+				$element->append($this->frame->around($group, $index, Container::Fieldset, $this->drawn($group, $form, $options, $drawing), $drawing));
+			}
 		}
 	}
 
@@ -151,7 +155,7 @@ final readonly class StepRenderer
 		foreach ($group->fieldNames as $name) {
 			$field = $form->field($name);
 
-			if ($field !== null) {
+			if ($field !== null && !$field->ignored) {
 				$elements[] = $this->fields->draw($field, $options->fields[$name] ?? [], $drawing);
 			}
 		}

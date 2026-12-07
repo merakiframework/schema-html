@@ -101,6 +101,35 @@ final class FormTest extends HtmlTestCase
 	}
 
 	#[Test]
+	public function a_field_reads_whether_a_rule_ignored_it(): void
+	{
+		$schema = $this->definition();
+		$schema->add(
+			$method = $schema->createEnumField('method', ['email', 'phone']),
+			$phone = $schema->createTextField('phone'),
+		);
+		$schema->addRule($method->when()->equals('email')->thenIgnore($phone));
+
+		$form = Form::of($schema->resolve((object) ['method' => 'email']));
+
+		$this->assertTrue($form->field('phone')?->ignored);
+		$this->assertFalse($form->field('method')?->ignored);
+	}
+
+	/** A document written before the core said so: nothing was ignored. */
+	#[Test]
+	public function a_document_that_does_not_say_reads_as_not_ignored(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createTextField('nickname'));
+
+		$document = (array) json_decode((string) json_encode($schema->resolve()), true);
+		unset($document['fields'][0]['ignored']);
+
+		$this->assertFalse(Form::of($document)->field('nickname')?->ignored);
+	}
+
+	#[Test]
 	public function an_unknown_field_reads_as_null(): void
 	{
 		$schema = $this->definition();

@@ -15,7 +15,8 @@ use Meraki\Schema\Html\View;
  *
  * Each answer is written the way the user would say it back: a choice by its label, an address
  * on one line with its region and country named, an amount after its currency. A secret is
- * never written back into a page, so a password is left out, and so is anything not answered.
+ * never written back into a page, so a password is left out, and so is anything not answered
+ * or that the rules ignored.
  */
 final readonly class Summary
 {
@@ -57,7 +58,7 @@ final readonly class Summary
 	{
 		$value = $field->value();
 
-		if ($field->type === 'password' || $value === null || $value === '' || $value === []) {
+		if ($field->ignored || $field->type === 'password' || $value === null || $value === '' || $value === []) {
 			return null;
 		}
 

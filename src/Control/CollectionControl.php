@@ -75,6 +75,11 @@ final readonly class CollectionControl implements Control
 		$row = new Element('div', ['class' => 'collection-item', 'data-key' => $key]);
 
 		foreach ($fields as $field) {
+			// A rule in this row took the field out of it; the same field in the next row may stand.
+			if ($field->ignored) {
+				continue;
+			}
+
 			$row->append($drawing->field(
 				$field,
 				(array) ($options->{$field->name} ?? []),

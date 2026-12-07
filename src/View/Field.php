@@ -8,8 +8,9 @@ namespace Meraki\Schema\Html\View;
  * to tell the user.
  *
  * `definition` is the field's v1 document *as the rules left it*, so a field a matched rule
- * made required reads as required here. Everything a renderer asks of a field goes through
- * this class, so the renderer never reads the document's arrays itself.
+ * made required reads as required here, and `ignored` says a matched rule took the field out:
+ * it is not drawn, and nothing sent for it is kept. Everything a renderer asks of a field goes
+ * through this class, so the renderer never reads the document's arrays itself.
  */
 final readonly class Field
 {
@@ -31,6 +32,7 @@ final readonly class Field
 		public bool $alteredByRule = false,
 		public ?string $strength = null,
 		public array $rows = [],
+		public bool $ignored = false,
 	) {
 	}
 
@@ -70,6 +72,8 @@ final readonly class Field
 			($entry['alteredByRule'] ?? false) === true,
 			is_string($entry['strength'] ?? null) ? $entry['strength'] : null,
 			$rows,
+			// A document written before the core said so reads as nothing ignored.
+			($entry['ignored'] ?? false) === true,
 		);
 	}
 
@@ -248,6 +252,7 @@ final readonly class Field
 			$this->alteredByRule,
 			$this->strength,
 			$this->rows,
+			$this->ignored,
 		);
 	}
 
