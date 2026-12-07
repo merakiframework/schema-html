@@ -19,6 +19,9 @@ final class FormOptions implements Options
 	/** CSRF protection, off unless {@see self::withCsrfProtection()} turns it on. */
 	public private(set) ?Csrf\Guard $csrf = null;
 
+	/** What a wizard shows when the final check fails on an earlier step's field. */
+	public private(set) Wizard\FinalFailure $finalFailure = Wizard\FinalFailure::ShowWholeForm;
+
 	/** Each group a `<fieldset>` (the default). */
 	public function asSinglePage(): self
 	{
@@ -62,6 +65,31 @@ final class FormOptions implements Options
 		$group = new Wizard\Group($title, $fieldNames);
 		$this->groups[] = $group;
 		return new Wizard\GroupOptions($this, $group);
+	}
+
+	/**
+	 * End a wizard on a review of every answer, under its label, before anything is handed
+	 * over. Has to come after the last group; a single-page form leaves it out. Returns a
+	 * {@see Wizard\ConfirmationOptions} builder: {@see Wizard\ConfirmationOptions::asDialog()}
+	 * draws the review as a dialog over the whole form instead.
+	 */
+	public function requireConfirmation(string $title = 'Review'): Wizard\ConfirmationOptions
+	{
+		$group = new Wizard\Group($title, [], confirmation: true);
+		$this->groups[] = $group;
+
+		return new Wizard\ConfirmationOptions($this, $group);
+	}
+
+	/**
+	 * What a wizard shows when the check of every answer together fails on a field an earlier
+	 * step asked. {@see Wizard\FinalFailure::ShowWholeForm} unless changed here.
+	 */
+	public function onFinalFailure(Wizard\FinalFailure $failure): self
+	{
+		$this->finalFailure = $failure;
+
+		return $this;
 	}
 
 	/**

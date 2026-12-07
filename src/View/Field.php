@@ -102,6 +102,15 @@ final readonly class Field
 		return !$this->isOptional();
 	}
 
+	/**
+	 * Whether what is typed into it must never be written back into a page: a password, or a
+	 * card's number and security code. The core leaves these out of what it says was given.
+	 */
+	public function holdsASecret(): bool
+	{
+		return $this->type === 'password' || $this->type === 'credit-card';
+	}
+
 	/** A key of the field's definition, such as an enum's `cases` or a slot's `slotType`. */
 	public function setting(string $key, mixed $default = null): mixed
 	{

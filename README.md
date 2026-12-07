@@ -8,8 +8,9 @@ required, what limits each has, what was submitted and what failed. This library
 draws that as HTML and reads the browser's submission back. It decides nothing about
 the data: every limit, every requirement and every message comes from the resolution.
 
-> **2.0 is in progress.** This release draws single-page forms. Wizard steps, the
-> confirmation step and dialogs-per-group come next. 1.x is maintained on the
+It draws a form on one page, or one group at a time as a wizard ending on a review.
+
+> **2.0 is not tagged yet.** 1.x is maintained on the
 > [`1.x`](https://github.com/merakiframework/schema-html/tree/1.x) branch.
 
 ## Usage
@@ -92,6 +93,9 @@ definition alone:
 What was submitted is filled back in, except a password, a card number and a security
 code, which the resolution never carries.
 
+A field is labelled with its name as a sentence: `emergency_contact` is "Emergency
+contact", whatever its type. `configure($name)->label()` replaces it.
+
 ### Messages
 
 This library holds no wording. Messages are whatever the core produced, so give
@@ -119,6 +123,8 @@ beside it.
   names are drawn after the groups.
 - `withoutDefaultStyles()`: leave out the small default dialog stylesheet and style
   `.mf-dialog` yourself.
+- `requireConfirmation($title)` and `onFinalFailure()`: a wizard's review, and what it
+  shows when the last check fails. See [Wizards](#wizards).
 - `configure($name)` (or `configureOptionsFor($name)`) returns `FieldOptions`:
   `label()`, `hint()`, `renderAs(Renderer)`, `renderAsDropdown()`,
   `renderAsRadioGroup()`, `renderAsButtonGroup()`, `renderAsSelect()`,
@@ -190,6 +196,108 @@ $result = $submission->changesACollection()
 
 echo $renderer->render($result, $options);
 ```
+
+`inheritInNewItems('notes')` starts the blank row with the first row's notes. A blank
+row is otherwise dropped because nothing is in it, and an inherited value would stop
+that, so the form also says which of its values were inherited. Unless the user pressed
+Add or filled in something of their own, `Submission` drops the row.
+
+## Wizards
+
+`Wizard\Form` asks a schema one group at a time. Each group is a step, in order:
+
+```php
+use Meraki\Schema\Html\Wizard;
+
+$options = new FormOptions();
+$options->group('You', ['full_name', 'email']);
+$options->group('Your plan', ['plan', 'newsletter']);
+$options->requireConfirmation('Check your answers');
+
+$wizard = new Wizard\Form($schema, $options, new Wizard\HiddenFieldStore(), $wording);
+
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    echo $wizard->start();
+} else {
+    $result = $wizard->handle(Input::fromGlobals(), 'en');
+
+    if ($result->completed) {
+        save($result->data);       // every answer, shaped for the core, checked as a whole
+    } else {
+        echo $result->html;        // the next step, this one with its messages, or the review
+    }
+}
+```
+
+- **Every field is on exactly one step.** A field on no step, on two, or one the schema
+  lacks is refused with `Wizard\InvalidSteps` when the wizard is built, not found by a
+  user stuck on a step.
+- **A step is held up only by its own fields.** Each request is checked against the
+  whole schema, so a rule sees every answer so far, but later steps are not answered
+  yet. A later step is drawn as the earlier answers left it.
+- **Back and Update check nothing.** Add and Remove in a collection stay on the step.
+- **The last step checks everything together.** That can fail on an earlier step's
+  field, when a later answer switched a rule on. By default the whole form is drawn with
+  every message (on the review's step, when there is one).
+  `onFinalFailure(Wizard\FinalFailure::ReturnToFailingStep)` goes back to the first
+  step that failed instead.
+- **The review** lists every answer under its label: choices by their labels, an
+  address on one line with its region and country named, an amount after its currency.
+  Passwords are left out. `requireConfirmation()->asDialog()` puts the list in a dialog
+  over the whole form, still editable, with Update to redraw it after a change.
+- **Messages** use the provider given to the constructor and the locale given to
+  `handle()`. With no locale there are no messages, as with `validate()`.
+- **A prefill** is one user's data, so the wizard never keeps it. Pass it to `start()`
+  and to every `handle()`.
+- **CSRF** works as on one page, but `handle()` verifies the token itself.
+
+### Where the answers are kept
+
+A store keeps the answers between requests, exactly as the browser sent them:
+
+- **`HiddenFieldStore`** carries them in the page as hidden inputs. It needs no session,
+  but anyone with the page can read them.
+- **`SignedHiddenFieldStore`** does the same and signs them, so an earlier step's
+  answers cannot be edited on a later one (`Wizard\StateTampered`). They are still
+  readable.
+- **`SessionStore`** keeps them in a `Storage` (`SessionStorage` for `$_SESSION`), and
+  only the step number travels in the page.
+
+A wizard whose schema asks for a password or a card refuses either hidden-field store
+with `Wizard\SecretInPage`, because the secret would sit in a hidden input on every page
+after the step that asked for it. Use `SessionStore` for those.
+
+## Drawing a type your own way
+
+Each type is drawn by a `Control`, and `FieldDrawer` picks one by type. Pass your own,
+keyed by type, to draw a type this library does not know or a known one another way:
+
+```php
+use Meraki\Schema\Html\Control;
+use Meraki\Schema\Html\FieldDrawer;
+
+final readonly class SignatureControl implements Control
+{
+    public function __construct(private Control\Markup $markup = new Control\Markup()) {}
+
+    public function draw(View\Field $field, object $options, Control\Drawing $drawing): Element
+    {
+        $input = new Element('input', ['type' => 'text', 'name' => $options->input_name, 'id' => $options->id]);
+        $this->markup->applyFieldAttributes($input, $field, $options);
+
+        // The wrapper adds the field's messages; the label goes in with the input.
+        return $this->markup->wrap($field, $options, $this->markup->label($options), $input);
+    }
+}
+
+$fields = new FieldDrawer(['signature' => new SignatureControl()]);
+$renderer = new FormRenderer($fields);
+$steps = new Wizard\StepRenderer($fields);
+```
+
+`Control\Markup` holds the shared pieces (the field's wrapper, label, messages, and the
+`required`, length and ARIA attributes) so a custom control draws them the same way the
+built-in ones do.
 
 ## Request input
 
@@ -284,8 +392,17 @@ user-correctable: answer 403 (or 419), don't draw the form again.
 - Pass `Submission::read(...)->data` to `validate()`, not `Input::toArray()`.
 - Fields no group names are now drawn; 1.x left them out.
 - An enum's option labels are escaped; 1.x wrote them into the page as raw HTML.
-- The wizard (`Wizard\Form`, steps, confirmation) is not in this release. Its storage
-  and signing classes remain for the release that brings it back.
+- A field is labelled with its name. 1.x labelled some types by type ("Full Name",
+  "Phone Number").
+- `registerFieldRenderer()` is gone. Pass controls to `new FieldDrawer([...])`.
+- `Wizard\Form::handle()` takes the locale (and any prefill) per request. Its `Result`
+  has `data` as the core takes it (a `stdClass`, records as objects, a ticked box as
+  `true`) and the passing `resolution`.
+- A wizard refuses steps that leave a field out (1.x drew it on no step), and refuses a
+  hidden-field store for a schema with a password or a card.
+- Steps are no longer skipped when a rule hides all their fields. The core's rules make
+  a field optional or ignore it, and do not hide it.
+- `Action::fromRequest()` is gone.
 
 ## Examples
 
@@ -293,6 +410,9 @@ Runnable scripts live in [`examples/`](examples/):
 
 - [`render.php`](examples/render.php): a blank form, then the same form drawn from a
   validation result. It writes HTML to stdout, so redirect it to a file to open it.
+- [`multi-step.php`](examples/multi-step.php): a booking wizard with a rule, a
+  collection, and a review in a dialog. Serve it (`php -S localhost:8000
+  examples/multi-step.php`).
 - [`csrf.php`](examples/csrf.php): a token-protected form and the verify-on-POST
   branch. Serve it (`php -S localhost:8000 -t examples`), since it needs a session and
   a real submission.

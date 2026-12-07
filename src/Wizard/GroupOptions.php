@@ -45,6 +45,11 @@ final class GroupOptions
 		return $this->root->group($title, $fieldNames);
 	}
 
+	public function requireConfirmation(string $title = 'Review'): ConfirmationOptions
+	{
+		return $this->root->requireConfirmation($title);
+	}
+
 	public function configureOptionsFor(string $fieldName): FieldOptions
 	{
 		return $this->root->configureOptionsFor($fieldName);
