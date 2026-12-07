@@ -40,16 +40,14 @@ final readonly class Submission
 	 */
 	public static function read(Input|array $input, SchemaValidationResult|array|View\Form $form): self
 	{
+		$form = View\Form::of($form);
 		$values = ($input instanceof Input ? $input : new Input($input))->toArray();
 		$action = self::actionIn($values);
-
-		if ($action !== null) {
-			$values = self::applied($action, $values);
-		}
+		$values = self::withActionsApplied($values, $form);
 
 		$data = new stdClass();
 
-		foreach (View\Form::of($form)->fields as $field) {
+		foreach ($form->fields as $field) {
 			$value = self::shape($field, $values[$field->name] ?? null);
 
 			if ($value !== null) {
@@ -80,21 +78,128 @@ final readonly class Submission
 	}
 
 	/**
-	 * Removing a row drops it before anything is shaped. Adding needs nothing: the new row
-	 * came in with the rest of the form.
+	 * The request as the user meant it, still unshaped: the row a Remove named taken out, and
+	 * any blank row drawn with inherited values the user neither added nor filled in dropped.
+	 * Adding needs nothing: the new row came in with the rest of the form.
 	 *
-	 * @param array<array-key, mixed> $values
+	 * {@see self::read()} does this itself. It is public for {@see Wizard\Form}, which keeps the
+	 * request as it came, between steps, and has to keep it without those rows.
+	 *
+	 * @param array<array-key, mixed> $values the request, normalised by {@see Input}
+	 * @param SchemaValidationResult|array<string, mixed>|View\Form $form the form it came from
 	 * @return array<array-key, mixed>
 	 */
-	private static function applied(string $action, array $values): array
+	public static function withActionsApplied(array $values, SchemaValidationResult|array|View\Form $form): array
 	{
-		$parts = explode(':', $action, 3);
+		$form = View\Form::of($form);
+		$action = self::actionIn($values) ?? '';
+		$drafts = $values['__wizard']['drafts'] ?? null;
 
-		if ($parts[0] === 'remove' && count($parts) === 3 && is_array($values[$parts[1]] ?? null)) {
-			unset($values[$parts[1]][$parts[2]]);
+		if (is_array($values['__wizard'] ?? null)) {
+			unset($values['__wizard']['drafts']);
+		}
+
+		if (str_starts_with($action, 'remove:')) {
+			$parts = explode(':', $action, 3);
+
+			if (count($parts) === 3) {
+				self::removeRow($values, $parts[1], $parts[2]);
+			}
+		}
+
+		foreach (is_array($drafts) ? $drafts : [] as $path => $rows) {
+			if ($action === 'add:' . $path || !is_array($rows)) {
+				continue;
+			}
+
+			$collection = self::fieldAt($form, (string) $path);
+
+			foreach ($rows as $key => $inherited) {
+				$row = self::rowAt($values, (string) $path, (string) $key);
+
+				if ($collection !== null && $row !== null && !self::filledBeyond($collection, $row, is_array($inherited) ? $inherited : [])) {
+					self::removeRow($values, (string) $path, (string) $key);
+				}
+			}
 		}
 
 		return $values;
+	}
+
+	/**
+	 * Whether the user put anything into a row besides what it inherited.
+	 *
+	 * @param array<array-key, mixed> $row
+	 * @param array<array-key, mixed> $inherited the template fields that were prefilled
+	 */
+	private static function filledBeyond(View\Field $collection, array $row, array $inherited): bool
+	{
+		foreach ($collection->template() as $field) {
+			if (in_array($field->name, $inherited, true)) {
+				continue;
+			}
+
+			$value = self::shape($field, $row[$field->name] ?? null);
+
+			if ($value !== null && $value !== false) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * The collection a path names: a field of the form, or a collection inside a row of one
+	 * (`stops.first.legs`).
+	 */
+	private static function fieldAt(View\Form $form, string $path): ?View\Field
+	{
+		$segments = explode('.', $path);
+		$field = $form->field(array_shift($segments));
+
+		while ($field !== null && count($segments) >= 2) {
+			array_shift($segments);
+			$name = array_shift($segments);
+			$field = array_find($field->template(), static fn(View\Field $f): bool => $f->name === $name);
+		}
+
+		return $field?->type === 'collection' && $segments === [] ? $field : null;
+	}
+
+	/**
+	 * @param array<array-key, mixed> $values
+	 * @return array<array-key, mixed>|null
+	 */
+	private static function rowAt(array $values, string $path, string $key): ?array
+	{
+		foreach (explode('.', $path) as $segment) {
+			$values = $values[$segment] ?? null;
+
+			if (!is_array($values)) {
+				return null;
+			}
+		}
+
+		return is_array($values[$key] ?? null) ? $values[$key] : null;
+	}
+
+	/**
+	 * @param array<array-key, mixed> $values
+	 */
+	private static function removeRow(array &$values, string $path, string $key): void
+	{
+		$rows = &$values;
+
+		foreach (explode('.', $path) as $segment) {
+			if (!is_array($rows[$segment] ?? null)) {
+				return;
+			}
+
+			$rows = &$rows[$segment];
+		}
+
+		unset($rows[$key]);
 	}
 
 	/**

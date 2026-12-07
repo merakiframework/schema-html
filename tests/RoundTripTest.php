@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Meraki\Schema\Html;
 
-use Dom\Element as DomElement;
 use Meraki\Schema\Definition;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -43,7 +42,7 @@ final class RoundTripTest extends HtmlTestCase
 	{
 		$schema = $this->booking();
 
-		$posted = $this->post($this->draw($schema->resolve()), [
+		$posted = $this->posted($this->draw($schema->resolve()), [
 			'full_name' => 'Ada Lovelace',
 			'email' => 'ada@example.com',
 			'mobile[number]' => '0412 345 678',
@@ -70,7 +69,7 @@ final class RoundTripTest extends HtmlTestCase
 	{
 		$schema = $this->booking();
 
-		$first = $this->post($this->draw($schema->resolve()), [
+		$first = $this->posted($this->draw($schema->resolve()), [
 			'full_name' => 'Ada Lovelace',
 			'home[street][0]' => '1 King St',
 			'home[locality]' => 'Brisbane',
@@ -79,7 +78,7 @@ final class RoundTripTest extends HtmlTestCase
 		]);
 		$redrawn = $this->draw($this->validated($schema, Submission::read($first, $schema->resolve())->data));
 
-		$second = Submission::read($this->post($redrawn, []), $schema->resolve())->data;
+		$second = Submission::read($this->posted($redrawn, []), $schema->resolve())->data;
 
 		$this->assertSame('Ada Lovelace', $second->full_name);
 		$this->assertSame(['1 King St'], $second->home->street);
@@ -96,59 +95,11 @@ final class RoundTripTest extends HtmlTestCase
 			'bob' => (object) ['guest_name' => 'Bob'],
 		]]);
 
-		$submission = Submission::read($this->post($this->draw($withTwo), [], press: 'remove:guests:ann'), $schema->resolve());
+		$submission = Submission::read($this->posted($this->draw($withTwo), [], press: 'remove:guests:ann'), $schema->resolve());
 
 		$this->assertTrue($submission->changesACollection());
 		$redrawn = $this->draw($schema->resolve($submission->data));
 		$this->assertNone($redrawn, '[data-key=ann]');
 		$this->one($redrawn, '[data-key=bob]');
-	}
-
-	/**
-	 * What a browser would post for this markup: every named control's current value with
-	 * `$fill` typed over it, a checkbox or radio only when ticked, and the pressed button.
-	 *
-	 * @param array<string, string> $fill name => value
-	 * @return array<array-key, mixed> the request body as PHP parses it
-	 */
-	private function post(string $html, array $fill, ?string $press = null): array
-	{
-		$pairs = [];
-
-		foreach ($this->all($html, 'input[name], select[name], textarea[name]') as $control) {
-			$name = $control->getAttribute('name') ?? '';
-			$type = $control->getAttribute('type');
-
-			if ($control->tagName === 'INPUT' && in_array($type, ['checkbox', 'radio'], true)) {
-				$ticked = isset($fill[$name])
-					? ($type === 'checkbox' || $fill[$name] === $control->getAttribute('value'))
-					: $control->hasAttribute('checked');
-
-				if ($ticked) {
-					$pairs[] = [$name, $control->getAttribute('value') ?? 'on'];
-				}
-
-				continue;
-			}
-
-			$pairs[] = [$name, $fill[$name] ?? $this->currentValue($control)];
-		}
-
-		if ($press !== null) {
-			$pairs[] = ['__wizard[action]', $press];
-		}
-
-		parse_str(implode('&', array_map(static fn(array $p): string => rawurlencode($p[0]) . '=' . rawurlencode($p[1]), $pairs)), $body);
-
-		return $body;
-	}
-
-	private function currentValue(DomElement $control): string
-	{
-		return match ($control->tagName) {
-			'SELECT' => $control->querySelector('option[selected]:not([disabled])')?->getAttribute('value') ?? '',
-			'TEXTAREA' => $control->textContent ?? '',
-			default => $control->getAttribute('value') ?? '',
-		};
 	}
 }

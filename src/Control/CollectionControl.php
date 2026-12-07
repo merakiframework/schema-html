@@ -27,17 +27,29 @@ final readonly class CollectionControl implements Control
 		}
 
 		$blank = $field->template();
+		$key = self::freeKey($field->rows);
 		$first = $field->rows[0] ?? null;
-		$inherited = is_array($options->inheritInNewItems ?? null) ? $options->inheritInNewItems : [];
+		$inheritable = is_array($options->inheritInNewItems ?? null) ? $options->inheritInNewItems : [];
+		$add = new Element('div', ['class' => 'collection-add']);
+		$inherited = [];
 
 		foreach ($blank as $index => $templateField) {
-			if ($first !== null && in_array($templateField->name, $inherited, true)) {
-				$blank[$index] = $templateField->prefilledWith($first->field($templateField->name)?->value());
+			$value = $first !== null && in_array($templateField->name, $inheritable, true) ? $first->field($templateField->name)?->value() : null;
+
+			if ($value !== null) {
+				$blank[$index] = $templateField->prefilledWith($value);
+				$inherited[] = $templateField->name;
 			}
 		}
 
-		$children[] = (new Element('div', ['class' => 'collection-add']))
-			->append($this->row($options, self::freeKey($field->rows), $blank, $drawing, removable: false))
+		// Says which of the blank row's values it inherited, so a row the user neither added nor
+		// filled in is not taken for one they asked for (Submission::withActionsApplied()).
+		foreach ($inherited as $name) {
+			$add->append(new Element('input', ['type' => 'hidden', 'name' => "__wizard[drafts][{$options->path}][{$key}][]", 'value' => $name]));
+		}
+
+		$children[] = $add
+			->append($this->row($options, $key, $blank, $drawing, removable: false))
 			->append((new Element('button', [
 				'type' => 'submit',
 				'name' => '__wizard[action]',
