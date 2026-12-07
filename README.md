@@ -267,6 +267,9 @@ A wizard whose schema asks for a password or a card refuses either hidden-field 
 with `Wizard\SecretInPage`, because the secret would sit in a hidden input on every page
 after the step that asked for it. Use `SessionStore` for those.
 
+An upload that never arrived is never carried: the step that asks for the file draws its
+input again.
+
 ## Drawing a type your own way
 
 Each type is drawn by a `Control`, and `FieldDrawer` picks one by type. Pass your own,
@@ -317,6 +320,27 @@ $input = Input::fromGlobals();                 // $_POST + $_FILES
 $input = Input::fromPsrRequest($request);      // PSR-7 parsed body + uploads
 $input = new Input([...]);                     // already-merged array (tests)
 ```
+
+### When an upload fails
+
+An upload that never arrived is not passed on as file details, because a partial
+upload's name, type and size look fine and it would pass. What happens depends on who
+can fix it:
+
+| PHP's error | What `Input` does | What the user sees |
+|---|---|---|
+| `UPLOAD_ERR_NO_FILE` | leaves the field out | "required", if it is |
+| `UPLOAD_ERR_INI_SIZE`, `UPLOAD_ERR_FORM_SIZE` | hands on `Unreceived::oversized()` | the pack's `File.shape.oversized` |
+| `UPLOAD_ERR_PARTIAL` | hands on `Unreceived::interrupted()` | the pack's `File.shape.interrupted` |
+| `UPLOAD_ERR_NO_TMP_DIR`, `CANT_WRITE`, `EXTENSION` | raises `UploadFailed` | your server error page |
+
+Either kind of `Unreceived` fails the field, even an optional one, because the user did
+send something. The last row is the server's fault rather than the user's: every upload
+fails until it is fixed, so let `UploadFailed` reach your error handler and be logged.
+`$e->field` names the input and `$e->error` is PHP's code.
+
+This decides what the user is told. It does not move a file: check `UPLOAD_ERR_OK` (or
+`UploadedFileInterface::getError()`) yourself before you do.
 
 `Submission::read($input, $form)` then turns it into what `validate()` takes, reading
 it against the form so it knows what shape each field takes:
@@ -403,6 +427,9 @@ user-correctable: answer 403 (or 419), don't draw the form again.
 - Steps are no longer skipped when a rule hides all their fields. The core's rules make
   a field optional or ignore it, and do not hide it.
 - `Action::fromRequest()` is gone.
+- A failed upload is no longer passed on as file details, and `Input` raises
+  `UploadFailed` for one the server could not store. See
+  [When an upload fails](#when-an-upload-fails).
 
 ## Examples
 

@@ -2,6 +2,10 @@
 
 shape.missing = This {$kind} is required.
 shape.unreadable = That is not a valid {$kind}.
+shape.oversized = That {$kind} is too large to send.
+shape.interrupted = That {$kind} did not arrive in full. Try again.
+File.shape.oversized = That file is too large to upload. Choose a smaller one.
+File.shape.interrupted = The upload did not finish. Try again.
 
 kind.Text = value
 kind.Name = name
@@ -13,6 +17,7 @@ kind.Address = address
 kind.Money = amount
 kind.PhoneNumber = phone number
 kind.CreditCard = card
+kind.File = file
 
 part.street = street address
 part.locality = locality
