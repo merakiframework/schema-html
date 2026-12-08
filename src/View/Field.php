@@ -9,8 +9,9 @@ namespace Meraki\Schema\Html\View;
  *
  * `definition` is the field's v1 document *as the rules left it*, so a field a matched rule
  * made required reads as required here, and `ignored` says a matched rule took the field out:
- * it is not drawn, and nothing sent for it is kept. Everything a renderer asks of a field goes
- * through this class, so the renderer never reads the document's arrays itself.
+ * it is not drawn, and nothing sent for it is kept. `parts` says the same of each part of a
+ * record. Everything a renderer asks of a field goes through this class, so the renderer never
+ * reads the document's arrays itself.
  */
 final readonly class Field
 {
@@ -18,6 +19,7 @@ final readonly class Field
 	 * @param array<string, mixed> $definition the field's v1 document
 	 * @param list<Constraint> $constraints
 	 * @param list<Row> $rows a collection's rows; empty for anything else
+	 * @param array<string, ?string> $parts how present each part of a record is, by its name
 	 */
 	public function __construct(
 		public string $type,
@@ -33,6 +35,7 @@ final readonly class Field
 		public ?string $strength = null,
 		public array $rows = [],
 		public bool $ignored = false,
+		public array $parts = [],
 	) {
 	}
 
@@ -74,6 +77,7 @@ final readonly class Field
 			$rows,
 			// A document written before the core said so reads as nothing ignored.
 			($entry['ignored'] ?? false) === true,
+			self::presences($entry['parts'] ?? null),
 		);
 	}
 
@@ -186,6 +190,19 @@ final readonly class Field
 	}
 
 	/**
+	 * How present a part of a record is: `required`, `optional` or `ignored`, as the resolution
+	 * says it.
+	 *
+	 * Null where that is not known: an address part while the country is still one of several,
+	 * a part the resolution does not name, or a document written before the core said. The
+	 * renderer decides those for itself.
+	 */
+	public function presenceOf(string $part): ?string
+	{
+		return $this->parts[$part] ?? null;
+	}
+
+	/**
 	 * The value a part is settled to, because the field allows only one. A renderer still
 	 * submits it — the value is not whole without it — but has nothing to ask.
 	 */
@@ -253,7 +270,20 @@ final readonly class Field
 			$this->strength,
 			$this->rows,
 			$this->ignored,
+			$this->parts,
 		);
+	}
+
+	/** @return array<string, ?string> */
+	private static function presences(mixed $parts): array
+	{
+		$presences = [];
+
+		foreach (is_array($parts) ? $parts : [] as $part => $presence) {
+			$presences[(string) $part] = in_array($presence, ['required', 'optional', 'ignored'], true) ? $presence : null;
+		}
+
+		return $presences;
 	}
 
 	/** @return list<string> */

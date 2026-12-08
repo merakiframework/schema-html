@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Meraki\Schema\Html;
 
+use Meraki\Schema\Field\Address;
+use Meraki\Schema\ValueScope;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -171,6 +173,80 @@ final class AddressRenderTest extends HtmlTestCase
 	public function a_part_some_allowed_country_uses_is_asked(): void
 	{
 		$this->one($this->render(['billing' => ['AU', 'SG']]), '[data-name="billing.subdivision"]');
+	}
+
+	// What the author says about a part.
+
+	/** A council area, say, which Australia's postal format has nowhere to put. */
+	#[Test]
+	public function a_part_the_author_asks_for_is_drawn_where_the_country_has_no_place_for_it(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createAddressField('billing', ['AU'])->makePartOptional(Address\Part::DependentLocality));
+
+		$input = $this->one($this->draw($schema->resolve()), 'input[name="billing[dependent_locality]"]');
+
+		$this->assertFalse($input->hasAttribute('required'));
+	}
+
+	#[Test]
+	public function a_part_the_author_makes_required_is_required(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createAddressField('billing', ['AU'])->makePartRequired(Address\Part::DependentLocality));
+
+		$this->one($this->draw($schema->resolve()), 'input[name="billing[dependent_locality]"][required]');
+	}
+
+	#[Test]
+	public function a_part_the_author_makes_optional_is_not_required(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createAddressField('billing', ['AU'])->makePartOptional(Address\Part::PostalCode));
+
+		$this->assertFalse($this->one($this->draw($schema->resolve()), 'input[name="billing[postal_code]"]')->hasAttribute('required'));
+	}
+
+	/** Whatever the country: nothing sent for it would be kept. */
+	#[Test]
+	#[DataProvider('partsAnAuthorCanIgnore')]
+	public function a_part_the_author_ignores_is_not_drawn(Address\Part $part, string $selector): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createAddressField('billing', ['AU', 'NZ'])->ignorePart($part));
+
+		$html = $this->draw($schema->resolve());
+
+		$this->assertNone($html, "[data-name=\"billing.{$part->value}\"]");
+		$this->assertNone($html, $selector);
+	}
+
+	public static function partsAnAuthorCanIgnore(): array
+	{
+		return [
+			'the street' => [Address\Part::Street, 'input[name^="billing[street]"]'],
+			'the postal code' => [Address\Part::PostalCode, '[name="billing[postal_code]"]'],
+			'the subdivision' => [Address\Part::Subdivision, '[name="billing[subdivision]"]'],
+		];
+	}
+
+	/**
+	 * A rule on the country asks for the part only there, so it is drawn once that country
+	 * has been submitted.
+	 */
+	#[Test]
+	public function a_part_a_rule_asks_for_is_drawn_once_the_rule_applies(): void
+	{
+		$schema = $this->definition();
+		$schema->add($billing = $schema->createAddressField('billing', ['AU', 'US']));
+		$schema->addRule(
+			$schema->when(ValueScope::of('billing', Address\Part::Country))->equals('AU')
+				->then($billing->makePartOptional(Address\Part::DependentLocality)),
+		);
+
+		$this->assertNone($this->draw($schema->resolve()), '[data-name="billing.dependent_locality"]');
+		$this->one($this->draw($this->validated($schema, (object) ['billing' => (object) ['country' => 'AU']])), 'input[name="billing[dependent_locality]"]');
+		$this->assertNone($this->draw($this->validated($schema, (object) ['billing' => (object) ['country' => 'US']])), '[data-name="billing.dependent_locality"]');
 	}
 
 	// Postal code input hints.

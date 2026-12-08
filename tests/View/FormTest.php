@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Meraki\Schema\Html\View;
 
+use Meraki\Schema\Field\Address;
 use Meraki\Schema\Html\HtmlTestCase;
 use Meraki\Schema\Json\ResolutionVersion;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -162,6 +163,38 @@ final class FormTest extends HtmlTestCase
 
 		$this->assertSame('\d{4}', $field?->bound('postalCodeFormat', 'postal_code'));
 		$this->assertNull($field?->bound('postalCodeFormat'));
+	}
+
+	#[Test]
+	public function a_part_reads_how_present_it_is(): void
+	{
+		$schema = $this->definition();
+		$schema->add(
+			$schema->createAddressField('home', ['AU'])->makePartOptional(Address\Part::PostalCode),
+			$schema->createAddressField('away', ['AU', 'NZ']),
+		);
+
+		$form = Form::of($schema->resolve());
+
+		$this->assertSame('required', $form->field('home')?->presenceOf('locality'));
+		$this->assertSame('optional', $form->field('home')?->presenceOf('postal_code'));
+		$this->assertSame('ignored', $form->field('home')?->presenceOf('dependent_locality'));
+		$this->assertSame('required', $form->field('away')?->presenceOf('country'));
+		$this->assertNull($form->field('away')?->presenceOf('dependent_locality'), 'it waits on the country');
+		$this->assertNull($form->field('home')?->presenceOf('no_such_part'));
+	}
+
+	/** A document written before the core said so: nothing is known, so the renderer decides. */
+	#[Test]
+	public function a_document_that_does_not_say_reads_as_not_known(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createAddressField('home', ['AU']));
+
+		$document = (array) json_decode((string) json_encode($schema->resolve()), true);
+		unset($document['fields'][0]['parts']);
+
+		$this->assertNull(Form::of($document)->field('home')?->presenceOf('locality'));
 	}
 
 	#[Test]

@@ -95,8 +95,8 @@ definition alone:
 | a boolean that must be accepted | `required` on the checkbox (otherwise never) |
 | a file's `allowedTypes` | `accept` |
 | a password's strength tier | `<meter class="mf-strength">` (the secret itself is never echoed) |
-| a part's own requirement | `required` on that part, only when the field is required too |
-| a part a country does not use | left out |
+| a part that is required (`parts`) | `required` on that part, only when the field is required too |
+| a part that is ignored (`parts`) | left out |
 | a single allowed country or currency | settled: hidden, and still submitted |
 | a field a rule ignored (`ignored`) | not drawn; nor is a group or step whose every field was ignored |
 | messages, whole or per part | `<div class="errors">` beside the field or part, with `aria-invalid` and `aria-describedby` |
@@ -182,8 +182,13 @@ asks the core which parts a country uses, so the two cannot disagree.
   `AU`. The subdivision is a dropdown only when the country is settled; otherwise which
   subdivisions are valid depends on the country chosen, so it stays a text input and the
   core checks it.
-- **Unused parts are left out.** Singapore has no subdivision, Hong Kong no postal
-  code. Once a country has been submitted, the resolution says which parts it uses.
+- **Each part is drawn as the resolution's `parts` says**: required, optional, or
+  ignored and left out. Singapore has no subdivision and Hong Kong no postal code, so
+  those are ignored there; an author who asks for a part the country has no place for,
+  such as a council area in Australia, gets it drawn. While the country is still one of
+  several the core cannot say, so a part is asked for, and not required, where any
+  allowed country uses it. Once a country has been submitted the resolution speaks for
+  that country.
 - **The street is up to `streetLineLimit` lines** (3 by default), labelled "Street
   address", "Apartment, unit, etc." and "Address line 3".
 - **`pattern` and `inputmode`** come from the postal code format for the country.
