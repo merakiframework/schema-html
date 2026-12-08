@@ -266,7 +266,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 - **Messages** use the provider given to the constructor and the locale given to
   `handle()`. With no locale there are no messages, as with `validate()`.
 - **A prefill** is one user's data, so the wizard never keeps it. Pass it to `start()`
-  and to every `handle()`.
+  and to every `handle()`. Rules see it as they would an answer, so a step a prefilled
+  choice leaves nothing to ask is skipped from the start.
 - **CSRF** works as on one page, but `handle()` verifies the token itself.
 
 ### Where the answers are kept
