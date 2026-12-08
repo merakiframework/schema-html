@@ -10,9 +10,13 @@ use Meraki\Schema\Html\FormOptionResolver;
 use Meraki\Schema\Html\View;
 
 /**
- * Each part in the allowed countries' own terms, leaving out any part none of them uses. Once a
- * country has been submitted the resolution's bounds are that country's, so the next round trip
- * draws exactly what it asks for.
+ * Each part in the allowed countries' own terms, drawn as the resolution says it is required,
+ * optional or ignored. An ignored part is left out: nothing sent for it would be kept.
+ *
+ * Until the country is known out of several, the core cannot say how present a part the
+ * country decides is, so the renderer asks for it where any allowed country has a place for
+ * it, and requires none of them. Once a country has been submitted the resolution speaks for
+ * that country, so the next round trip draws exactly what it asks for.
  */
 final readonly class AddressControl implements Control
 {
@@ -30,16 +34,16 @@ final readonly class AddressControl implements Control
 		$countries = $field->choicesFor('country');
 		$settled = $field->settled('country');
 
-		$children = [$this->street($field, $options)];
+		$children = [];
+
+		if ($this->asksFor($field, 'street', $countries)) {
+			$children[] = $this->street($field, $options);
+		}
 
 		foreach (self::PARTS as $part) {
-			$used = $field->bound(Markup::camel($part) . 'Used', $part);
-
-			if (is_bool($used) ? !$used : !$this->vocabulary->isUsedByAny($part, $countries)) {
-				continue;
+			if ($this->asksFor($field, $part, $countries)) {
+				$children[] = $this->part($field, $options, $part, $countries, $settled);
 			}
-
-			$children[] = $this->part($field, $options, $part, $countries, $settled);
 		}
 
 		$country = $this->options->resolvePart($options, $field, 'country');
@@ -51,10 +55,22 @@ final readonly class AddressControl implements Control
 				$country,
 				'country',
 				$this->vocabulary->countryNames($countries),
-				$field->bound('countryRequired', 'country') === true,
+				$field->presenceOf('country') === 'required',
 			));
 
 		return $this->markup->wrapAsRecord($field, $options, $children);
+	}
+
+	/**
+	 * @param list<string> $countries
+	 */
+	private function asksFor(View\Field $field, string $part, array $countries): bool
+	{
+		return match ($field->presenceOf($part)) {
+			'required', 'optional' => true,
+			'ignored' => false,
+			default => $this->vocabulary->isUsedByAny($part, $countries),
+		};
 	}
 
 	/** As many lines as the country allows, each its own input, submitted as a list. */
@@ -86,7 +102,7 @@ final readonly class AddressControl implements Control
 				'street',
 				'text',
 				Markup::scalar($lines[$line] ?? null),
-				$line === 0 && $field->bound('streetRequired', 'street') === true,
+				$line === 0 && $field->presenceOf('street') === 'required',
 				errorsOf: $street->id,
 			);
 		}
@@ -104,7 +120,7 @@ final readonly class AddressControl implements Control
 			'hint' => $this->vocabulary->hintFor($part, $countries),
 		]));
 
-		$required = $field->bound(Markup::camel($part) . 'Required', $part) === true;
+		$required = $field->presenceOf($part) === 'required';
 		$value = Markup::scalar($field->part($part));
 
 		// A closed list only once the country is settled: with several allowed, which list

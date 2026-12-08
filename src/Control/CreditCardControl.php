@@ -9,8 +9,9 @@ use Meraki\Schema\Html\FormOptionResolver;
 use Meraki\Schema\Html\View;
 
 /**
- * A card's number, expiry, name and security code. The number and security code are never
- * drawn back: the core redacts them, and they are typed again, as on every payment form.
+ * A card's number, expiry, name and security code, each drawn as the resolution says it is
+ * required, optional or ignored. The number and security code are never drawn back: the core
+ * redacts them, and they are typed again, as on every payment form.
  */
 final readonly class CreditCardControl implements Control
 {
@@ -32,8 +33,13 @@ final readonly class CreditCardControl implements Control
 		$children = [];
 
 		foreach ($parts as $part => [$type, $value, $attributes]) {
+			// Nothing sent for an ignored part would be kept, so it is not asked for.
+			if ($field->presenceOf($part) === 'ignored') {
+				continue;
+			}
+
 			$po = $this->options->resolvePart($options, $field, $part);
-			$required = $field->bound(Markup::camel($part) . 'Required', $part) === true;
+			$required = $field->presenceOf($part) === 'required';
 
 			$children[] = $this->markup->wrapPart(
 				$field,

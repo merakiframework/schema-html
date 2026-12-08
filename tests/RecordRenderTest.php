@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Meraki\Schema\Html;
 
+use Meraki\Schema\Field\CreditCard;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
@@ -102,8 +103,36 @@ final class RecordRenderTest extends HtmlTestCase
 
 		$this->assertSame('cc-number', $this->one($html, 'input[name="card[number]"][required]')->getAttribute('autocomplete'));
 		$this->assertSame('cc-exp', $this->one($html, 'input[type=month][name="card[expiry]"][required]')->getAttribute('autocomplete'));
-		$this->assertSame('cc-name', $this->one($html, 'input[name="card[name]"][required]')->getAttribute('autocomplete'));
-		$this->assertSame('cc-csc', $this->one($html, 'input[name="card[security_code]"]')->getAttribute('autocomplete'));
+		$this->assertSame('cc-name', $this->one($html, 'input[name="card[name]"]:not([required])')->getAttribute('autocomplete'));
+		$this->assertSame('cc-csc', $this->one($html, 'input[name="card[security_code]"]:not([required])')->getAttribute('autocomplete'));
+	}
+
+	#[Test]
+	public function a_card_part_the_author_makes_required_is_required(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createCreditCardField('card')
+			->makePartRequired(CreditCard\Part::Name)
+			->makePartRequired(CreditCard\Part::SecurityCode));
+
+		$html = $this->draw($schema->resolve());
+
+		$this->one($html, 'input[name="card[name]"][required]');
+		$this->one($html, 'input[name="card[security_code]"][required]');
+	}
+
+	/** A form taking cards where no security code is asked for does not ask for one. */
+	#[Test]
+	public function a_card_part_the_author_ignores_is_not_drawn(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createCreditCardField('card')->ignorePart(CreditCard\Part::SecurityCode));
+
+		$html = $this->draw($schema->resolve());
+
+		$this->assertNone($html, '[data-name="card.security_code"]');
+		$this->assertNone($html, '[name="card[security_code]"]');
+		$this->one($html, 'input[name="card[name]"]');
 	}
 
 	/** The number and security code are redacted by the core, so they are typed again. */
