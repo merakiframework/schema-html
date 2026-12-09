@@ -90,14 +90,14 @@ function wording(): Mf2Provider
 		shape.missing = This {$kind} is required.
 		shape.unreadable = That is not a valid {$kind}.
 
-		kind.Name = name
-		kind.Enum = choice
-		kind.EmailAddress = email address
-		kind.PhoneNumber = phone number
-		kind.Collection = list
-		kind.Date = date
-		kind.Time = time
-		kind.Boolean = answer
+		kind.name = name
+		kind.enum = choice
+		kind.email-address = email address
+		kind.phone-number = phone number
+		kind.collection = list
+		kind.date = date
+		kind.time = time
+		kind.boolean = answer
 
 		minCount = Add at least {$bound}.
 		accepted = You have to accept this to continue.

@@ -355,8 +355,8 @@ can fix it:
 | PHP's error | What `Input` does | What the user sees |
 |---|---|---|
 | `UPLOAD_ERR_NO_FILE` | leaves the field out | "required", if it is |
-| `UPLOAD_ERR_INI_SIZE`, `UPLOAD_ERR_FORM_SIZE` | hands on `Unreceived::oversized()` | the pack's `File.shape.oversized` |
-| `UPLOAD_ERR_PARTIAL` | hands on `Unreceived::interrupted()` | the pack's `File.shape.interrupted` |
+| `UPLOAD_ERR_INI_SIZE`, `UPLOAD_ERR_FORM_SIZE` | hands on `Unreceived::oversized()` | the pack's `file.shape.oversized` |
+| `UPLOAD_ERR_PARTIAL` | hands on `Unreceived::interrupted()` | the pack's `file.shape.interrupted` |
 | `UPLOAD_ERR_NO_TMP_DIR`, `CANT_WRITE`, `EXTENSION` | raises `UploadFailed` | your server error page |
 
 Either kind of `Unreceived` fails the field, even an optional one, because the user did

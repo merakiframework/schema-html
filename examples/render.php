@@ -50,9 +50,9 @@ file_put_contents($pack . '/en.mfr', <<<'MFR'
 	shape.missing = This {$kind} is required.
 	shape.unreadable = That is not a valid {$kind}.
 
-	kind.Address = address
-	kind.EmailAddress = email address
-	kind.PhoneNumber = phone number
+	kind.address = address
+	kind.email-address = email address
+	kind.phone-number = phone number
 
 	part.postal_code = postcode
 	part.subdivision = state
