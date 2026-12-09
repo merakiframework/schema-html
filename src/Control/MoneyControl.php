@@ -23,7 +23,7 @@ final readonly class MoneyControl implements Control
 	public function draw(View\Field $field, object $options, Drawing $drawing): Element
 	{
 		$settled = $field->settled('currency');
-		$amountRequired = $field->bound('amountRequired', 'amount') === true;
+		$amountRequired = self::cannotBeWithout($field, 'amount');
 		$amountValue = Markup::scalar($field->part('amount'));
 
 		if ($settled !== null) {
@@ -47,7 +47,7 @@ final readonly class MoneyControl implements Control
 				$currency,
 				'currency',
 				array_combine($currencies, $currencies),
-				$field->bound('currencyRequired', 'currency') === true,
+				self::cannotBeWithout($field, 'currency'),
 			)),
 			$this->markup->wrapPart($field, $amount, 'amount', $this->markup->label($amount), $this->markup->partInput(
 				$field,
@@ -59,5 +59,15 @@ final readonly class MoneyControl implements Control
 				['inputmode' => 'decimal'],
 			)),
 		]);
+	}
+
+	/**
+	 * Money is a currency and an amount, and is not money without either, so both are asked for
+	 * whenever the field is. The resolution says so of each part under `parts`; where it has not
+	 * — a collection's blank row, a document written before it did — the answer is the same.
+	 */
+	private static function cannotBeWithout(View\Field $field, string $part): bool
+	{
+		return in_array($field->presenceOf($part), ['required', null], true);
 	}
 }
