@@ -260,6 +260,39 @@ final class FormTest extends HtmlTestCase
 		$this->assertFalse($form->field('price')?->failedOn('amount'));
 	}
 
+	/**
+	 * Half a value is read as the core wrote it: the shape, the parts that never arrived, and a
+	 * part that never arrived counts as one something is wrong with, message or not.
+	 */
+	#[Test]
+	public function half_a_value_says_which_parts_it_lacks(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createMoneyField('price', ['AUD' => 2, 'NZD' => 2]));
+
+		$field = Form::of($schema->validate((object) ['price' => (object) ['currency' => 'AUD']]))->field('price');
+
+		$this->assertSame('incomplete', $field?->shape);
+		$this->assertSame(['amount'], $field?->missingParts);
+		$this->assertTrue($field?->isMissing('amount'));
+		$this->assertFalse($field?->isMissing('currency'));
+		$this->assertTrue($field?->failedOn('amount'));
+		$this->assertFalse($field?->failedOn('currency'));
+		$this->assertSame('required', $field?->presenceOf('amount'));
+	}
+
+	#[Test]
+	public function a_whole_value_lacks_nothing(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createMoneyField('price', ['AUD' => 2]));
+
+		$field = Form::of($schema->validate((object) ['price' => (object) ['currency' => 'AUD', 'amount' => '4.50']]))->field('price');
+
+		$this->assertSame([], $field?->missingParts);
+		$this->assertFalse($field?->isMissing('amount'));
+	}
+
 	#[Test]
 	public function a_part_with_only_one_choice_is_settled(): void
 	{

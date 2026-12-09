@@ -96,6 +96,7 @@ definition alone:
 | a file's `allowedTypes` | `accept` |
 | a password's strength tier | `<meter class="mf-strength">` (the secret itself is never echoed) |
 | a part that is required (`parts`) | `required` on that part, only when the field is required too |
+| a part an incomplete value arrived without (`missingParts`) | `aria-invalid` on that part, beside the message about it |
 | a part that is ignored (`parts`) | left out |
 | a single allowed country or currency | settled: hidden, and still submitted |
 | a field a rule ignored (`ignored`) | not drawn; nor is a group or step whose every field was ignored |

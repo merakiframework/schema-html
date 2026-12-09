@@ -25,7 +25,7 @@ final readonly class PhoneNumberControl implements Control
 	public function draw(View\Field $field, object $options, Drawing $drawing): Element
 	{
 		$settled = $field->settled('country');
-		$numberRequired = $field->bound('numberRequired', 'number') === true;
+		$numberRequired = self::cannotBeWithout($field, 'number');
 
 		if ($settled !== null) {
 			$number = $this->options->resolvePart($options, $field, 'number', ['label' => $options->label]);
@@ -46,7 +46,7 @@ final readonly class PhoneNumberControl implements Control
 				$country,
 				'country',
 				$this->vocabulary->countryNames($field->choicesFor('country')),
-				$field->bound('countryRequired', 'country') === true,
+				self::cannotBeWithout($field, 'country'),
 			)),
 			$this->markup->wrapPart($field, $number, 'number', $this->markup->label($number), $this->markup->partInput(
 				$field,
@@ -57,5 +57,16 @@ final readonly class PhoneNumberControl implements Control
 				$numberRequired,
 			)),
 		]);
+	}
+
+	/**
+	 * A phone number is a number read in a country, and is not one without either, so both are
+	 * asked for whenever the field is. The resolution says so of each part under `parts`; where
+	 * it has not — a collection's blank row, a document written before it did — the answer is
+	 * the same.
+	 */
+	private static function cannotBeWithout(View\Field $field, string $part): bool
+	{
+		return in_array($field->presenceOf($part), ['required', null], true);
 	}
 }

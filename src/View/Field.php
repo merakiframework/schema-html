@@ -20,6 +20,7 @@ final readonly class Field
 	 * @param list<Constraint> $constraints
 	 * @param list<Row> $rows a collection's rows; empty for anything else
 	 * @param array<string, ?string> $parts how present each part of a record is, by its name
+	 * @param list<string> $missingParts the parts an incomplete value arrived without, by name
 	 */
 	public function __construct(
 		public string $type,
@@ -36,6 +37,7 @@ final readonly class Field
 		public array $rows = [],
 		public bool $ignored = false,
 		public array $parts = [],
+		public array $missingParts = [],
 	) {
 	}
 
@@ -78,6 +80,8 @@ final readonly class Field
 			// A document written before the core said so reads as nothing ignored.
 			($entry['ignored'] ?? false) === true,
 			self::presences($entry['parts'] ?? null),
+			// Written only for an incomplete value; anything else arrived with every part.
+			self::strings($entry['missingParts'] ?? []),
 		);
 	}
 
@@ -162,9 +166,25 @@ final readonly class Field
 		return $this->status === 'failed';
 	}
 
-	/** Whether anything failed on this part, or anything was said about it. */
+	/**
+	 * Whether this part never arrived, leaving the value incomplete: money with no amount, a
+	 * phone number with no country.
+	 */
+	public function isMissing(string $part): bool
+	{
+		return in_array($part, $this->missingParts, true);
+	}
+
+	/**
+	 * Whether anything is wrong with this part: it never arrived, a constraint on it failed, or
+	 * something was said about it.
+	 */
 	public function failedOn(string $part): bool
 	{
+		if ($this->isMissing($part)) {
+			return true;
+		}
+
 		foreach ($this->constraints as $constraint) {
 			if ($constraint->part === $part && $constraint->failed()) {
 				return true;
@@ -271,6 +291,7 @@ final readonly class Field
 			$this->rows,
 			$this->ignored,
 			$this->parts,
+			$this->missingParts,
 		);
 	}
 

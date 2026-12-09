@@ -43,3 +43,5 @@ allowedCurrencies = Choose one of these currencies: {$bound}.
 allowedCountries = Choose one of these countries: {$bound}.
 postalCodeFormat = That is not a valid {$part} for the country you chose.
 numberRequired = Enter the {$part}.
+amountRequired = Enter an amount.
+countryRequired = Choose a country.

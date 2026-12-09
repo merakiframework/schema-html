@@ -91,6 +91,56 @@ final class RecordRenderTest extends HtmlTestCase
 		$this->assertStringContainsString('<option value="AUD">A$</option>', $html);
 	}
 
+	// Half a value.
+
+	/**
+	 * Money with no amount is not money yet: the core reports the shape incomplete and names the
+	 * amount, so the amount box is the one marked — not the currency somebody did choose.
+	 */
+	#[Test]
+	public function half_of_an_amount_marks_the_part_it_is_missing(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createMoneyField('price', ['AUD' => 2, 'NZD' => 2]));
+
+		$html = $this->draw($this->validated($schema, (object) ['price' => (object) ['currency' => 'NZD']]));
+
+		$amount = $this->one($html, 'input[name="price[amount]"][required][aria-invalid=true]');
+		$this->assertNone($html, 'select[name="price[currency]"][aria-invalid=true]');
+		$this->assertSame(['Enter an amount.'], $this->texts($html, '[data-name="price.amount"] .errors p'));
+		$this->assertStringContainsString((string) $this->one($html, '[data-name="price.amount"] .errors')->getAttribute('id'), (string) $amount->getAttribute('aria-describedby'));
+	}
+
+	#[Test]
+	public function half_of_a_phone_number_marks_the_part_it_is_missing(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createPhoneNumberField('mobile', ['AU', 'NZ']));
+
+		$html = $this->draw($this->validated($schema, (object) ['mobile' => (object) ['number' => '021 123 4567']]));
+
+		$this->one($html, 'select[name="mobile[country]"][required][aria-invalid=true]');
+		$this->assertNone($html, 'input[name="mobile[number]"][aria-invalid=true]');
+		$this->assertSame('021 123 4567', $this->one($html, 'input[name="mobile[number]"][required]')->getAttribute('value'));
+	}
+
+	#[Test]
+	public function the_parts_a_value_cannot_be_without_are_required_boxes(): void
+	{
+		$schema = $this->definition();
+		$schema->add(
+			$schema->createMoneyField('price', ['AUD' => 2, 'NZD' => 2]),
+			$schema->createPhoneNumberField('mobile', ['AU', 'NZ']),
+		);
+
+		$html = $this->draw($schema->resolve());
+
+		$this->one($html, 'select[name="price[currency]"][required]');
+		$this->one($html, 'input[name="price[amount]"][required]');
+		$this->one($html, 'select[name="mobile[country]"][required]');
+		$this->one($html, 'input[name="mobile[number]"][required]');
+	}
+
 	// Cards.
 
 	#[Test]
