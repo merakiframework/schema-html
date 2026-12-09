@@ -1,0 +1,30 @@
+{
+    "name": "meraki/schema-html",
+    "image": "mcr.microsoft.com/devcontainers/php:8.5",
+
+    // Mount the parent folder, not just this repo, so composer's path repository
+    // (../schema) finds a sibling checkout of the core the way it does on the host.
+    // With no sibling there, composer falls back to GitHub, as CI does.
+    "workspaceMount": "source=${localWorkspaceFolder}/..,target=/workspaces/merakiframework,type=bind",
+    "workspaceFolder": "/workspaces/merakiframework/${localWorkspaceFolderBasename}",
+
+    // Rootless Podman: run as the host user so files written in the container stay
+    // yours, and skip SELinux relabelling of the bind mount. Drop runArgs on Docker.
+    "runArgs": ["--userns=keep-id"],
+    "securityOpt": ["label=disable"],
+    "containerEnv": {
+        "HOME": "/home/vscode"
+    },
+    "remoteUser": "vscode",
+
+    "postCreateCommand": "composer install",
+
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "bmewburn.vscode-intelephense-client",
+                "xdebug.php-debug"
+            ]
+        }
+    }
+}
