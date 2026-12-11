@@ -9,29 +9,14 @@
             "email": "nbish11@hotmail.com"
         }
     ],
-    "repositories": [
-        {
-            "type": "path",
-            "url": "../{schema}",
-            "options": {
-                "symlink": true
-            }
-        },
-        {
-            "type": "vcs",
-            "url": "https://github.com/merakiframework/schema.git"
-        }
-    ],
     "require": {
         "php": "^8.5",
-        "meraki/schema": "2.0.x-dev",
+        "meraki/schema": "^2.0@rc",
         "psr/http-message": "^1.1 || ^2.0"
     },
     "require-dev": {
         "phpunit/phpunit": "^11.3"
     },
-    "minimum-stability": "dev",
-    "prefer-stable": true,
     "autoload": {
         "psr-4": {
             "Meraki\\Schema\\Html\\": "src/"

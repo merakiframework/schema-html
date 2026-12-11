@@ -2,9 +2,9 @@
     "name": "meraki/schema-html",
     "image": "mcr.microsoft.com/devcontainers/php:8.5",
 
-    // Mount the parent folder, not just this repo, so composer's path repository
-    // (../schema) finds a sibling checkout of the core the way it does on the host.
-    // With no sibling there, composer falls back to GitHub, as CI does.
+    // Mount the parent folder, not just this repo, so a sibling checkout of the core is
+    // at ../schema, as on the host, for the path repository README.md describes under
+    // "Local development". Without one, the core comes from Packagist, as in CI.
     "workspaceMount": "source=${localWorkspaceFolder}/..,target=/workspaces/merakiframework,type=bind",
     "workspaceFolder": "/workspaces/merakiframework/${localWorkspaceFolderBasename}",
 

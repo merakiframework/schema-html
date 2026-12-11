@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "095fbc5db8646f8fd24733ab39802ead",
+    "content-hash": "415c283adf96c6e36dc316e6af9def00",
     "packages": [
         {
             "name": "bjeavons/zxcvbn-php",
@@ -535,16 +535,16 @@
         },
         {
             "name": "meraki/schema",
-            "version": "dev-main",
+            "version": "v2.0.0-rc.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/merakiframework/schema.git",
-                "reference": "dc279135242c9ef7d65c37e8e1eeb83b9025b39f"
+                "reference": "d12c899ca065e534cf42bef265105c7cfed5c137"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/merakiframework/schema/zipball/dc279135242c9ef7d65c37e8e1eeb83b9025b39f",
-                "reference": "dc279135242c9ef7d65c37e8e1eeb83b9025b39f",
+                "url": "https://api.github.com/repos/merakiframework/schema/zipball/d12c899ca065e534cf42bef265105c7cfed5c137",
+                "reference": "d12c899ca065e534cf42bef265105c7cfed5c137",
                 "shasum": ""
             },
             "require": {
@@ -558,7 +558,7 @@
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.95",
-                "meraki/schema-spec": "dev-main",
+                "meraki/schema-spec": "^1.3",
                 "opis/json-schema": "^2.6",
                 "phpstan/phpstan": "^2.2",
                 "phpstan/phpstan-strict-rules": "^2.0",
@@ -567,7 +567,6 @@
             "suggest": {
                 "meraki/schema-html": "Render a schema as an HTML form, normalize request input, and produce validation messages"
             },
-            "default-branch": true,
             "bin": [
                 "bin/schema-lang"
             ],
@@ -582,68 +581,7 @@
                     "Meraki\\Schema\\": "src/"
                 }
             },
-            "autoload-dev": {
-                "psr-4": {
-                    "Meraki\\Schema\\": "tests/",
-                    "Meraki\\CodeStyle\\": "tools/CodeStyle/"
-                }
-            },
-            "scripts": {
-                "test": [
-                    "phpunit"
-                ],
-                "test:coverage": [
-                    "@putenv XDEBUG_MODE=coverage",
-                    "phpunit --coverage-text"
-                ],
-                "analyse": [
-                    "phpstan analyse --no-progress --memory-limit=1G",
-                    "phpstan analyse -c phpstan-tests.neon --no-progress --memory-limit=1G"
-                ],
-                "ci": [
-                    "@composer validate --strict",
-                    "@composer audit",
-                    "@analyse",
-                    "@test:style",
-                    "@style:report",
-                    "@test:coverage",
-                    "@test:examples",
-                    "@test:references",
-                    "@test:coverage-metadata",
-                    "@test:changelog"
-                ],
-                "style": [
-                    "php-cs-fixer fix"
-                ],
-                "style:report": [
-                    "php-cs-fixer fix --config=.php-cs-fixer-risky.dist.php --dry-run --diff --show-progress=none"
-                ],
-                "test:style": [
-                    "php-cs-fixer fix --dry-run --diff --show-progress=none"
-                ],
-                "hooks:install": [
-                    "git config core.hooksPath .githooks",
-                    "git config blame.ignoreRevsFile .git-blame-ignore-revs"
-                ],
-                "post-install-cmd": [
-                    "@hooks:install"
-                ],
-                "test:examples": [
-                    "php tools/check-examples.php"
-                ],
-                "changelog": [
-                    "php tools/changelog.php"
-                ],
-                "test:changelog": [
-                    "php tools/changelog.php --check"
-                ],
-                "test:references": [
-                    "php tools/check-references.php"
-                ],
-                "test:coverage-metadata": [
-                    "php tools/check-coverage-metadata.php"
-                ]
-            },
+            "notification-url": "https://packagist.org/downloads/",
             "license": [
                 "MIT"
             ],
@@ -656,10 +594,10 @@
             "description": "A library that provides a flexible, UI-agnostic solution for defining, validating, and serializing form schemas that can be used across multiple rendering environments and formats.",
             "homepage": "https://github.com/merakiframework/schema",
             "keywords": [
+                "Forms",
                 "address-validation",
                 "form",
                 "form-builder",
-                "forms",
                 "phone-number",
                 "schema",
                 "ui-agnostic",
@@ -670,7 +608,7 @@
                 "issues": "https://github.com/merakiframework/schema/issues",
                 "source": "https://github.com/merakiframework/schema"
             },
-            "time": "2026-12-06T15:05:42+00:00"
+            "time": "2026-12-11T07:27:58+00:00"
         },
         {
             "name": "psr/http-message",
@@ -2729,11 +2667,11 @@
         }
     ],
     "aliases": [],
-    "minimum-stability": "dev",
+    "minimum-stability": "stable",
     "stability-flags": {
-        "meraki/schema": 20
+        "meraki/schema": 5
     },
-    "prefer-stable": true,
+    "prefer-stable": false,
     "prefer-lowest": false,
     "platform": {
         "php": "^8.5"

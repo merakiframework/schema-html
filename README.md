@@ -10,7 +10,8 @@ the data: every limit, every requirement and every message comes from the resolu
 
 It draws a form on one page, or one group at a time as a wizard ending on a review.
 
-> **2.0 is not tagged yet.** 1.x is maintained on the
+> **2.0 is not tagged yet.** It is built against `meraki/schema` `2.0.0-rc.1`, and is tagged
+> once the core's 2.0.0 is. 1.x is maintained on the
 > [`1.x`](https://github.com/merakiframework/schema-html/tree/1.x) branch.
 
 ## Usage
@@ -473,20 +474,20 @@ Runnable scripts live in [`examples/`](examples/):
 
 ## Local development
 
-`composer.json` links a sibling `../schema` checkout through a Composer path repository,
-so local changes to `meraki/schema` are picked up at once. This needs
-`"minimum-stability": "dev"`, because the linked checkout resolves as `dev-main`
-(aliased to `2.0.x-dev` by the core's `extra.branch-alias`).
-
-The url is written as a glob (`../{schema}`) on purpose. A plain `../schema` makes
-`composer update` fail outright when the sibling checkout is not there, which would
-break CI; a glob that matches nothing is skipped, so Composer falls back to the VCS
-repository below it and resolves `meraki/schema` from GitHub.
-
-Commit a `composer.lock` resolved *without* the sibling checkout, or it will point at
-`../schema` and fail to install anywhere else.
-
 ```
 composer install
 composer test
 ```
+
+`composer.json` requires the core's release from Packagist, so the tests run against what a
+user installs. To try a change to `meraki/schema` before it is released, point Composer at a
+sibling `../schema` checkout for the time being:
+
+```
+composer config repositories.schema '{"type": "path", "url": "../schema", "options": {"symlink": true}}'
+composer require meraki/schema:2.0.x-dev
+```
+
+The checkout resolves as `dev-main`, aliased to `2.0.x-dev` by the core's
+`extra.branch-alias`. Do not commit the result: `git checkout composer.json composer.lock`
+and `composer install` put the release back.
