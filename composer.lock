@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "415c283adf96c6e36dc316e6af9def00",
+    "content-hash": "ad863341b0db80d5b67a08c81f8bdd66",
     "packages": [
         {
             "name": "bjeavons/zxcvbn-php",
@@ -535,7 +535,7 @@
         },
         {
             "name": "meraki/schema",
-            "version": "v2.0.0-rc.1",
+            "version": "v2.0.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/merakiframework/schema.git",
@@ -2668,9 +2668,7 @@
     ],
     "aliases": [],
     "minimum-stability": "stable",
-    "stability-flags": {
-        "meraki/schema": 5
-    },
+    "stability-flags": {},
     "prefer-stable": false,
     "prefer-lowest": false,
     "platform": {

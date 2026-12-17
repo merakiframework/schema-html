@@ -10,9 +10,9 @@ the data: every limit, every requirement and every message comes from the resolu
 
 It draws a form on one page, or one group at a time as a wizard ending on a review.
 
-> **2.0 is not tagged yet.** It is built against `meraki/schema` `2.0.0-rc.1`, and is tagged
-> once the core's 2.0.0 is. 1.x is maintained on the
-> [`1.x`](https://github.com/merakiframework/schema-html/tree/1.x) branch.
+> **2.0 requires `meraki/schema` 2.0**, a breaking rewrite of the core; see
+> [Upgrading from 1.x](#upgrading-from-1x). This library's 1.x works only with the core's 1.x,
+> which should not be used.
 
 ## Usage
 
