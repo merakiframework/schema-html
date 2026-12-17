@@ -12,7 +12,7 @@ use PHPUnit\Framework\Attributes\Test;
 
 /**
  * A step whose every field the rules ignored has nothing to ask, so the wizard steps over it —
- * going forward, going back, and when it starts — as 1.x skipped a group its rules hid.
+ * going forward, going back, and when it starts — as 0.x skipped a group its rules hid.
  *
  * Whether a step is skipped is judged against the answers so far, so a step skipped once is
  * asked again when the answer that skipped it changes. An answer the rules ignored is dropped

@@ -10,9 +10,9 @@ the data: every limit, every requirement and every message comes from the resolu
 
 It draws a form on one page, or one group at a time as a wizard ending on a review.
 
-> **2.0 requires `meraki/schema` 2.0**, a breaking rewrite of the core; see
-> [Upgrading from 1.x](#upgrading-from-1x). This library's 1.x works only with the core's 1.x,
-> which should not be used.
+> **1.0 requires `meraki/schema` 2.0**, a breaking rewrite of the core; see
+> [Upgrading from 0.x](#upgrading-from-0x). This library's 0.x releases work only with the
+> core's 1.x, which should not be used.
 
 ## Usage
 
@@ -428,7 +428,7 @@ $submission = Submission::read(Input::fromGlobals(), $schema->resolve());
 `TokenMismatch` is an exception rather than a validation failure because it is not
 user-correctable: answer 403 (or 419), don't draw the form again.
 
-## Upgrading from 1.x
+## Upgrading from 0.x
 
 - `render()` takes a resolution (`$schema->resolve()` or a validation result), not a
   schema plus an optional result.
@@ -440,20 +440,20 @@ user-correctable: answer 403 (or 419), don't draw the form again.
   `administrative_area`, `street` lines rather than `line1`/`line2`, and ISO 3166-2
   subdivision codes.
 - Pass `Submission::read(...)->data` to `validate()`, not `Input::toArray()`.
-- Fields no group names are now drawn; 1.x left them out.
-- An enum's option labels are escaped; 1.x wrote them into the page as raw HTML.
-- A field is labelled with its name. 1.x labelled some types by type ("Full Name",
+- Fields no group names are now drawn; 0.x left them out.
+- An enum's option labels are escaped; 0.x wrote them into the page as raw HTML.
+- A field is labelled with its name. 0.x labelled some types by type ("Full Name",
   "Phone Number").
 - `registerFieldRenderer()` is gone. Pass controls to `new FieldDrawer([...])`.
 - `Wizard\Form::handle()` takes the locale (and any prefill) per request. Its `Result`
   has `data` as the core takes it (a `stdClass`, records as objects, a ticked box as
   `true`) and the passing `resolution`.
-- A wizard refuses steps that leave a field out (1.x drew it on no step), and refuses a
+- A wizard refuses steps that leave a field out (0.x drew it on no step), and refuses a
   hidden-field store for a schema with a password or a card.
 - A field is hidden when a rule ignored it (`thenIgnore()`), not when a rule made it
   optional as `HideOptionalFieldsResolvedByRules` did. A rule that means "not asked
   here" should ignore the field. The core no longer needs it made optional as well. A
-  step whose every field is hidden is skipped, as in 1.x.
+  step whose every field is hidden is skipped, as in 0.x.
 - `Action::fromRequest()` is gone.
 - A failed upload is no longer passed on as file details, and `Input` raises
   `UploadFailed` for one the server could not store. See
