@@ -9,7 +9,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
- * A field the schema's rules ignored is not drawn, as 1.x hid a field its rules resolved away.
+ * A field the schema's rules ignored is not drawn, as 0.x hid a field its rules resolved away.
  *
  * The core says so on each entry of the resolution, so the form runs no rule of its own: it leaves
  * out what the resolution says was ignored. Nothing is asked of an ignored field, so leaving it out
