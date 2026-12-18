@@ -132,6 +132,35 @@ final class FormRendererTest extends HtmlTestCase
 		$this->assertSame('Payment', $this->one($html, 'fieldset[data-name=payment] > legend')->textContent);
 	}
 
+	/**
+	 * A name joins its words with underscores or with camel case, and the label is those words in
+	 * sentence case either way. A word in capitals is an abbreviation, and stays one.
+	 */
+	#[Test]
+	#[DataProvider('namesAndTheirLabels')]
+	public function a_names_words_become_the_labels_words(string $name, string $label): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createTextField($name));
+
+		$html = $this->draw($schema->resolve());
+
+		$this->assertSame($label, $this->one($html, 'label')->textContent);
+	}
+
+	/** @return iterable<string, array{string, string}> */
+	public static function namesAndTheirLabels(): iterable
+	{
+		yield 'one word' => ['mobile', 'Mobile'];
+		yield 'underscores' => ['favourite_colour', 'Favourite colour'];
+		yield 'camel case' => ['emailAddress', 'Email address'];
+		yield 'camel case, three words' => ['dateOfBirth', 'Date of birth'];
+		yield 'an abbreviation alone' => ['ABN', 'ABN'];
+		yield 'an abbreviation last' => ['businessABN', 'Business ABN'];
+		yield 'an abbreviation first' => ['ABNHolder', 'ABN holder'];
+		yield 'a number stays with its word' => ['line1', 'Line1'];
+	}
+
 	#[Test]
 	public function it_sends_multipart_when_a_file_is_asked_for(): void
 	{

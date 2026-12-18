@@ -161,8 +161,23 @@ final class FormOptionResolver
 		return 'input-' . hash('sha256', $inputName);
 	}
 
+	/**
+	 * A name's words in sentence case, whether it joins them with underscores (`favourite_colour`)
+	 * or with camel case (`emailAddress`): "Favourite colour", "Email address". A word in capitals
+	 * is an abbreviation and stays one: `businessABN` is "Business ABN".
+	 */
 	private static function labelFor(string $name): string
 	{
-		return ucfirst(str_replace('_', ' ', $name));
+		$spaced = (string) preg_replace(
+			['/(?<=[a-z0-9])(?=[A-Z])/', '/(?<=[A-Z])(?=[A-Z][a-z])/'],
+			' ',
+			str_replace('_', ' ', $name),
+		);
+		$words = array_map(
+			static fn(string $word): string => strlen($word) > 1 && strtoupper($word) === $word ? $word : strtolower($word),
+			explode(' ', $spaced),
+		);
+
+		return ucfirst(implode(' ', $words));
 	}
 }

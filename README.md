@@ -107,7 +107,8 @@ What was submitted is filled back in, except a password, a card number and a sec
 code, which the resolution never carries.
 
 A field is labelled with its name as a sentence: `emergency_contact` is "Emergency
-contact", whatever its type. `configure($name)->label()` replaces it.
+contact" and `emailAddress` is "Email address", whatever its type. A word in capitals stays
+one: `businessABN` is "Business ABN". `configure($name)->label()` replaces it.
 
 ### Messages
 
