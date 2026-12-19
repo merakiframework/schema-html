@@ -126,7 +126,9 @@ final class Markup
 	 * An input for one part of a record.
 	 *
 	 * @param array<string, mixed> $attributes
-	 * @param string|null $errorsOf whose messages describe it, when not its own
+	 * @param string|null $errorsOf deprecated since 1.0.2 and removed in 2.0: whose messages
+	 *        describe it, when not its own. Only the street's second and third inputs used it,
+	 *        and the street is now one box, so nothing in this library passes it.
 	 */
 	public function partInput(View\Field $field, object $po, string $part, string $type, ?string $value, bool $required, array $attributes = [], ?string $errorsOf = null): Element
 	{
@@ -234,6 +236,8 @@ final class Markup
 	/**
 	 * A part is required to fill in only where the record itself is: an optional address may
 	 * be left out whole, so none of its parts is required.
+	 *
+	 * @param string|null $errorsOf deprecated since 1.0.2 and removed in 2.0; see {@see self::partInput()}
 	 */
 	public function applyPartAttributes(Element $element, View\Field $field, object $po, string $part, bool $required, ?string $errorsOf = null): void
 	{
