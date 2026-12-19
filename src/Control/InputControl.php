@@ -31,14 +31,12 @@ final readonly class InputControl implements Control
 		]);
 
 		$this->markup->applyLengthLimits($input, $field);
-		$this->markup->applyHint($input, $options);
+		$this->markup->applyPlaceholder($input, $options);
 		$this->markup->applyFieldAttributes($input, $field, $options);
 
 		$meter = $secret ? self::strengthMeter($field) : null;
 
-		return $meter === null
-			? $this->markup->wrap($field, $options, $this->markup->label($options), $input)
-			: $this->markup->wrap($field, $options, $this->markup->label($options), $input, $meter);
+		return $this->markup->wrap($field, $options, $this->markup->label($options), $this->markup->hint($options), $input, $meter);
 	}
 
 	private static function strengthMeter(View\Field $field): ?Element

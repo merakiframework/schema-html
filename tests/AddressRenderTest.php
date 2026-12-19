@@ -49,7 +49,8 @@ final class AddressRenderTest extends HtmlTestCase
 		$html = $this->render(['billing' => ['AU', 'CA']]);
 
 		$this->assertSame('Administrative Area', $this->one($html, '[data-name="billing.subdivision"] label')->textContent);
-		$this->assertSame('State or province', $this->one($html, 'input[name="billing[subdivision]"]')->getAttribute('placeholder'));
+		$this->assertSame('State or province', $this->one($html, '[data-name="billing.subdivision"] .hint')->textContent);
+		$this->assertFalse($this->one($html, 'input[name="billing[subdivision]"]')->hasAttribute('placeholder'));
 	}
 
 	#[Test]
@@ -58,7 +59,8 @@ final class AddressRenderTest extends HtmlTestCase
 		$html = $this->render(['billing' => []]);
 
 		$this->assertSame('Administrative Area', $this->one($html, '[data-name="billing.subdivision"] label')->textContent);
-		$this->assertSame('State, province, region, or territory', $this->one($html, 'input[name="billing[subdivision]"]')->getAttribute('placeholder'));
+		$this->assertSame('State, province, region, or territory', $this->one($html, '[data-name="billing.subdivision"] .hint')->textContent);
+		$this->assertFalse($this->one($html, 'input[name="billing[subdivision]"]')->hasAttribute('placeholder'));
 	}
 
 	// The street.

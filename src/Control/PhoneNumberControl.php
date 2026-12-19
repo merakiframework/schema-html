@@ -28,10 +28,11 @@ final readonly class PhoneNumberControl implements Control
 		$numberRequired = self::cannotBeWithout($field, 'number');
 
 		if ($settled !== null) {
-			$number = $this->options->resolvePart($options, $field, 'number', ['label' => $options->label]);
+			$number = $this->options->resolvePart($options, $field, 'number', Markup::askedAsOne($options));
 
 			return $this->markup->wrapAsOne($field, $options, $number, [
 				$this->markup->label($number),
+				$this->markup->hint($number),
 				$this->markup->partInput($field, $number, 'number', 'tel', Markup::scalar($field->part('number')), $numberRequired),
 				$this->markup->hiddenPart($this->options->resolvePart($options, $field, 'country'), $settled),
 			]);
@@ -41,14 +42,14 @@ final readonly class PhoneNumberControl implements Control
 		$number = $this->options->resolvePart($options, $field, 'number');
 
 		return $this->markup->wrapAsRecord($field, $options, [
-			$this->markup->wrapPart($field, $country, 'country', $this->markup->label($country), $this->markup->partChoice(
+			$this->markup->wrapPart($field, $country, 'country', $this->markup->label($country), $this->markup->hint($country), $this->markup->partChoice(
 				$field,
 				$country,
 				'country',
 				$this->vocabulary->countryNames($field->choicesFor('country')),
 				self::cannotBeWithout($field, 'country'),
 			)),
-			$this->markup->wrapPart($field, $number, 'number', $this->markup->label($number), $this->markup->partInput(
+			$this->markup->wrapPart($field, $number, 'number', $this->markup->label($number), $this->markup->hint($number), $this->markup->partInput(
 				$field,
 				$number,
 				'number',

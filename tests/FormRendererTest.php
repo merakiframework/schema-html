@@ -398,30 +398,6 @@ final class FormRendererTest extends HtmlTestCase
 	}
 
 	#[Test]
-	public function a_dropdown_placeholder_can_be_reworded_with_a_hint(): void
-	{
-		$schema = $this->definition();
-		$schema->add($schema->createEnumField('plan', ['free', 'pro']));
-
-		$options = new FormOptions();
-		$options->configureOptionsFor('plan')->renderAsDropdown()->hint('Choose a plan');
-
-		$this->assertStringContainsString('>Choose a plan</option>', $this->draw($schema->resolve(), $options));
-	}
-
-	#[Test]
-	public function a_hint_is_an_inputs_placeholder(): void
-	{
-		$schema = $this->definition();
-		$schema->add($schema->createTextField('nickname'));
-
-		$options = new FormOptions();
-		$options->configureOptionsFor('nickname')->hint('What should we call you?');
-
-		$this->assertSame('What should we call you?', $this->one($this->draw($schema->resolve(), $options), 'input[name=nickname]')->getAttribute('placeholder'));
-	}
-
-	#[Test]
 	public function allowing_new_options_draws_a_datalist_combobox(): void
 	{
 		$schema = $this->definition('booking');
@@ -429,7 +405,7 @@ final class FormRendererTest extends HtmlTestCase
 
 		$options = new FormOptions();
 		$options->configureOptionsFor('participant')
-			->allowAddingOptions(['jordan' => 'Jordan Lee', 'sam' => 'Sam Okafor'], hint: 'Pick or add someone');
+			->allowAddingOptions(['jordan' => 'Jordan Lee', 'sam' => 'Sam Okafor'], placeholder: 'Pick or add someone');
 
 		$html = $this->draw($schema->resolve(), $options);
 

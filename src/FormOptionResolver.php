@@ -22,7 +22,7 @@ final class FormOptionResolver
 		'date-time' => ['renderer' => 'datetime-local'],
 		'duration' => ['renderer' => 'text'],
 		'email-address' => ['renderer' => 'email', 'autocompleteToken' => 'email'],
-		'enum' => ['renderer' => 'radiogroup', 'hint' => 'Please select an option'],
+		'enum' => ['renderer' => 'radiogroup', 'placeholder' => 'Please select an option'],
 		'file' => ['renderer' => 'file'],
 		'money' => ['renderer' => 'composite'],
 		'name' => ['renderer' => 'text', 'autocompleteToken' => 'name'],
@@ -49,7 +49,7 @@ final class FormOptionResolver
 			'locality' => ['label' => 'Locality', 'autocompleteToken' => 'address-level2'],
 			'subdivision' => ['label' => 'Administrative Area', 'autocompleteToken' => 'address-level1'],
 			'postal_code' => ['label' => 'Postal Code', 'autocompleteToken' => 'postal-code'],
-			'country' => ['label' => 'Country', 'autocompleteToken' => 'country', 'hint' => 'Please select an option'],
+			'country' => ['label' => 'Country', 'autocompleteToken' => 'country', 'placeholder' => 'Please select an option'],
 		],
 		'credit-card' => [
 			'number' => ['label' => 'Card number', 'autocompleteToken' => 'cc-number'],
@@ -58,11 +58,11 @@ final class FormOptionResolver
 			'security_code' => ['label' => 'Security code', 'autocompleteToken' => 'cc-csc'],
 		],
 		'money' => [
-			'currency' => ['label' => 'Currency', 'hint' => 'Please select an option'],
+			'currency' => ['label' => 'Currency', 'placeholder' => 'Please select an option'],
 			'amount' => ['label' => 'Amount'],
 		],
 		'phone-number' => [
-			'country' => ['label' => 'Country', 'hint' => 'Please select an option'],
+			'country' => ['label' => 'Country', 'placeholder' => 'Please select an option'],
 			'number' => ['label' => 'Phone number', 'autocompleteToken' => 'tel'],
 		],
 	];

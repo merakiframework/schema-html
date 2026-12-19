@@ -31,10 +31,10 @@ final readonly class TextControl implements Control
 
 		$this->markup->applyLengthLimits($control, $field);
 		$control->setAttribute('pattern', self::htmlPattern($field->bound('pattern')));
-		$this->markup->applyHint($control, $options);
+		$this->markup->applyPlaceholder($control, $options);
 		$this->markup->applyFieldAttributes($control, $field, $options);
 
-		return $this->markup->wrap($field, $options, $this->markup->label($options), $control);
+		return $this->markup->wrap($field, $options, $this->markup->label($options), $this->markup->hint($options), $control);
 	}
 
 	/**

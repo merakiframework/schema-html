@@ -50,7 +50,7 @@ final readonly class AddressControl implements Control
 
 		$children[] = $settled !== null
 			? $this->markup->hiddenPart($country, $settled)
-			: $this->markup->wrapPart($field, $country, 'country', $this->markup->label($country), $this->markup->partChoice(
+			: $this->markup->wrapPart($field, $country, 'country', $this->markup->label($country), $this->markup->hint($country), $this->markup->partChoice(
 				$field,
 				$country,
 				'country',
@@ -89,6 +89,7 @@ final readonly class AddressControl implements Control
 			$street,
 			'street',
 			$this->markup->label($street),
+			$this->markup->hint($street),
 			$this->markup->partTextarea(
 				$field,
 				$street,
@@ -131,6 +132,6 @@ final readonly class AddressControl implements Control
 			$control = $this->markup->partInput($field, $po, $part, 'text', $value, $required, $attributes);
 		}
 
-		return $this->markup->wrapPart($field, $po, $part, $this->markup->label($po), $control);
+		return $this->markup->wrapPart($field, $po, $part, $this->markup->label($po), $this->markup->hint($po), $control);
 	}
 }

@@ -46,6 +46,7 @@ final readonly class CreditCardControl implements Control
 				$po,
 				$part,
 				$this->markup->label($po),
+				$this->markup->hint($po),
 				$this->markup->partInput($field, $po, $part, $type, $value, $required, $attributes),
 			);
 		}
