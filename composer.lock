@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "ad863341b0db80d5b67a08c81f8bdd66",
+    "content-hash": "1e056d55800aed446cfc55be74497dd5",
     "packages": [
         {
             "name": "bjeavons/zxcvbn-php",
@@ -2672,7 +2672,8 @@
     "prefer-stable": false,
     "prefer-lowest": false,
     "platform": {
-        "php": "^8.5"
+        "php": "^8.5",
+        "ext-fileinfo": "*"
     },
     "platform-dev": {},
     "plugin-api-version": "2.6.0"

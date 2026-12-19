@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Meraki\Schema\Html;
 
 use Meraki\Schema\Definition;
+use Meraki\Schema\Html\Support\Uploads;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
@@ -25,6 +26,7 @@ final class UploadTest extends HtmlTestCase
 	{
 		$_POST = [];
 		$_FILES = [];
+		Uploads::removeAll();
 	}
 
 	private function application(): Definition
@@ -46,7 +48,14 @@ final class UploadTest extends HtmlTestCase
 		$_FILES = [];
 
 		foreach ($errors as $field => $error) {
-			$_FILES[$field] = ['name' => 'cv.pdf', 'type' => 'application/pdf', 'size' => $error === UPLOAD_ERR_OK ? 52_000 : 0, 'tmp_name' => '', 'error' => $error];
+			$arrived = $error === UPLOAD_ERR_OK;
+			$_FILES[$field] = [
+				'name' => 'cv.pdf',
+				'type' => 'application/pdf',
+				'size' => $arrived ? 52_000 : 0,
+				'tmp_name' => $arrived ? Uploads::stored(Uploads::PDF) : '',
+				'error' => $error,
+			];
 		}
 
 		return Submission::read(Input::fromGlobals(), $this->application()->resolve());
