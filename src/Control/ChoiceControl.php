@@ -25,7 +25,7 @@ final readonly class ChoiceControl implements Control
 			$customizable = (bool) ($options->customizable ?? false);
 			$select = new Element('select', ['id' => $options->id, 'name' => $options->input_name, 'class' => $customizable ? 'mf-select' : null]);
 			$this->markup->applyFieldAttributes($select, $field, $options);
-			$this->markup->appendOptions($select, array_combine($cases, $cases), $labels, $selected, $options->hint ?? 'Please select an option');
+			$this->markup->appendOptions($select, array_combine($cases, $cases), $labels, $selected, $options->placeholder ?? 'Please select an option');
 
 			// Customizable <select> (appearance: base-select): a button trigger whose
 			// <selectedcontent> mirrors the chosen option. Must be the select's first child.
@@ -34,14 +34,15 @@ final readonly class ChoiceControl implements Control
 				$select->prepend((new Element('button', ['type' => 'button']))->append(new Element('selectedcontent')));
 			}
 
-			return $this->markup->wrap($field, $options, $this->markup->label($options), $select);
+			return $this->markup->wrap($field, $options, $this->markup->label($options), $this->markup->hint($options), $select);
 		}
 
 		// A radio group (the default) or a button group: both are radios, so no JS. A button
-		// group adds a class so the host can style the labels as a segmented control.
+		// group adds a class so the host can style the labels as a segmented control. Each
+		// radio is described by the hint, as by the errors, so the group itself is not.
 		$buttons = $options->renderer === Renderer::ButtonGroup->value;
 		$fieldset = (new Element('fieldset', ['id' => $options->id, 'class' => $buttons ? 'mf-buttongroup' : 'mf-radiogroup']))
-			->append((new Element('legend'))->setText($options->label));
+			->append(...$this->markup->legendFor($options));
 
 		foreach ($cases as $case) {
 			$radio = new Element('input', [

@@ -45,13 +45,30 @@ final class FieldOptions implements Options
 	}
 
 	/**
-	 * The field's empty-state hint, rendered type-appropriately: the `placeholder`
-	 * attribute on inputs, and the placeholder <option> on dropdowns (which submits an
-	 * empty value so a required dropdown fails validation).
+	 * Text shown with the field that helps the user answer: what to enter, in what form, or
+	 * why it is asked. It is drawn between the label (or a group's legend) and the control as
+	 * `<p class="hint">`, and screen readers read it with the control (`aria-describedby`).
+	 * Plain text: it is escaped, never read as markup.
+	 *
+	 * Until 1.1.0 this set the placeholder. For text inside the empty control, use
+	 * {@see self::placeholder()}.
 	 */
 	public function hint(string $text): self
 	{
 		$this->root->setNestedValue([...$this->path, 'hint'], $text);
+		return $this;
+	}
+
+	/**
+	 * Text shown inside the field's control while it is empty: the `placeholder` attribute on
+	 * inputs and text areas, and the first, unchoosable option of a dropdown (which submits
+	 * nothing, so a required dropdown left alone fails). It disappears once the user types, so
+	 * keep it to an example of the answer; anything they need while answering is a
+	 * {@see self::hint()}.
+	 */
+	public function placeholder(string $text): self
+	{
+		$this->root->setNestedValue([...$this->path, 'placeholder'], $text);
 		return $this;
 	}
 
@@ -65,8 +82,9 @@ final class FieldOptions implements Options
 	 * strict enum it must be one of the options (the host persists genuinely new entries).
 	 *
 	 * @param array<string, string> $suggestions value => label (for non-enum fields)
+	 * @param string|null $placeholder the text box's placeholder; see {@see self::placeholder()}
 	 */
-	public function allowAddingOptions(array $suggestions = [], ?string $hint = null): self
+	public function allowAddingOptions(array $suggestions = [], ?string $placeholder = null): self
 	{
 		$this->root->setNestedValue([...$this->path, 'addOptions'], true);
 
@@ -74,8 +92,8 @@ final class FieldOptions implements Options
 			$this->labelOption((string) $value, $label);
 		}
 
-		if ($hint !== null) {
-			$this->hint($hint);
+		if ($placeholder !== null) {
+			$this->placeholder($placeholder);
 		}
 
 		return $this;

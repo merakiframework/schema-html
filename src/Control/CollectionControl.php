@@ -57,12 +57,12 @@ final readonly class CollectionControl implements Control
 			]))->setText('Add'));
 
 		return $this->markup->wrapIn(
-			new Element('fieldset', ['class' => 'field collection', 'id' => $options->id]),
+			$this->markup->fieldset(['class' => 'field collection'], $options),
 			$field,
 			$options,
 			$options->id,
 			$field->messages->whole,
-			(new Element('legend'))->setText($options->label),
+			...$this->markup->legendFor($options),
 			...$children,
 		);
 	}

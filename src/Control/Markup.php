@@ -7,9 +7,9 @@ use Meraki\Schema\Html\Element;
 use Meraki\Schema\Html\View;
 
 /**
- * The markup every control shares: the wrapper a field sits in, its label, the messages beside
- * it, and the attributes that say what the resolution decided — `required`, `aria-invalid`,
- * `aria-describedby` — so each control states only what is particular to it.
+ * The markup every control shares: the wrapper a field sits in, its label and hint, the messages
+ * beside it, and the attributes that say what the resolution decided — `required`,
+ * `aria-invalid`, `aria-describedby` — so each control states only what is particular to it.
  *
  * Given to the controls rather than inherited by them, so a control is free to draw something
  * none of these fit, and a change here is a change to one class rather than to a base class
@@ -18,9 +18,10 @@ use Meraki\Schema\Html\View;
 final class Markup
 {
 	/**
-	 * A field's usual wrapper: the children, then its messages.
+	 * A field's usual wrapper: the children, then its messages. A null child is left out, so a
+	 * control can pass {@see self::hint()} whether or not the field has one.
 	 */
-	public function wrap(View\Field $field, object $o, Element|string ...$children): Element
+	public function wrap(View\Field $field, object $o, Element|string|null ...$children): Element
 	{
 		return $this->wrapIn(new Element('div', ['class' => 'field']), $field, $o, $o->id, $field->messages->whole, ...$children);
 	}
@@ -28,7 +29,7 @@ final class Markup
 	/**
 	 * @param list<string> $messages
 	 */
-	public function wrapIn(Element $wrapper, View\Field $field, object $o, string $id, array $messages, Element|string ...$children): Element
+	public function wrapIn(Element $wrapper, View\Field $field, object $o, string $id, array $messages, Element|string|null ...$children): Element
 	{
 		$wrapper->setAttributes(['data-type' => $field->type, 'data-name' => $o->path]);
 
@@ -41,35 +42,58 @@ final class Markup
 		}
 
 		foreach ($children as $child) {
-			$wrapper->append($child);
+			if ($child !== null) {
+				$wrapper->append($child);
+			}
 		}
 
 		return $wrapper->append($this->errors($id, $messages));
 	}
 
 	/**
-	 * A record: a fieldset named by its legend, holding a wrapper per part.
+	 * A record: a fieldset named by its legend and described by its hint, holding a wrapper per
+	 * part.
 	 *
 	 * @param list<Element|string> $children
 	 */
 	public function wrapAsRecord(View\Field $field, object $o, array $children): Element
 	{
 		return $this->wrapIn(
-			new Element('fieldset', ['class' => 'field composite-field', 'id' => $o->id]),
+			$this->fieldset(['class' => 'field composite-field'], $o),
 			$field,
 			$o,
 			$o->id,
 			$field->messages->whole,
-			(new Element('legend'))->setText($o->label),
+			...$this->legendFor($o),
 			...$children,
 		);
+	}
+
+	/**
+	 * A fieldset for a field drawn as a group, described by the field's hint.
+	 *
+	 * @param array<string, mixed> $attributes
+	 */
+	public function fieldset(array $attributes, object $o): Element
+	{
+		return new Element('fieldset', [...$attributes, 'id' => $o->id, 'aria-describedby' => $this->hintId($o)]);
+	}
+
+	/**
+	 * What opens a fieldset: its legend, then its hint when it has one.
+	 *
+	 * @return list<Element>
+	 */
+	public function legendFor(object $o): array
+	{
+		return array_values(array_filter([(new Element('legend'))->setText($o->label), $this->hint($o)]));
 	}
 
 	/**
 	 * A record with only one part to ask for is drawn as that one control, so everything said
 	 * about the record — and about the part submitted for it — is said beside it.
 	 *
-	 * @param list<Element> $children the label, the control and any hidden parts
+	 * @param list<Element|null> $children the label, the hint, the control and any hidden parts
 	 */
 	public function wrapAsOne(View\Field $field, object $o, object $control, array $children): Element
 	{
@@ -80,10 +104,10 @@ final class Markup
 		}
 
 		foreach ($children as $child) {
-			if ($child->getAttribute('id') === $control->id) {
+			if ($child?->getAttribute('id') === $control->id) {
 				$child->setAttributes([
 					'aria-invalid' => $field->failed() ? 'true' : null,
-					'aria-describedby' => $this->describedBy($control->id, $messages),
+					'aria-describedby' => $this->describedBy($control->id, $messages, self::hasHint($control)),
 				]);
 			}
 		}
@@ -91,13 +115,29 @@ final class Markup
 		return $this->wrapIn(new Element('div', ['class' => 'field']), $field, $o, $control->id, $messages, ...$children);
 	}
 
-	/** One part of a record, with what was said about that part. */
-	public function wrapPart(View\Field $field, object $po, string $part, Element|string ...$children): Element
+	/**
+	 * What a record asked for as one control gives that control: its label, hint and
+	 * placeholder, since the control is all of the field the user sees.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function askedAsOne(object $o): array
+	{
+		return array_filter(
+			['label' => $o->label, 'hint' => $o->hint ?? null, 'placeholder' => $o->placeholder ?? null],
+			static fn(mixed $value): bool => $value !== null,
+		);
+	}
+
+	/** One part of a record, with what was said about that part. A null child is left out. */
+	public function wrapPart(View\Field $field, object $po, string $part, Element|string|null ...$children): Element
 	{
 		$wrapper = new Element('div', ['class' => 'field', 'data-part' => $part, 'data-name' => $po->path, 'hidden' => (bool) $po->hidden]);
 
 		foreach ($children as $child) {
-			$wrapper->append($child);
+			if ($child !== null) {
+				$wrapper->append($child);
+			}
 		}
 
 		return $wrapper->append($this->errors($po->id, $field->messages->forPart($part)));
@@ -123,6 +163,23 @@ final class Markup
 	}
 
 	/**
+	 * The field's hint (see FieldOptions::hint()), drawn after its label or legend: null when
+	 * it has none. Its id is the control's with `-hint`, which {@see self::describedBy()} names.
+	 */
+	public function hint(object $o): ?Element
+	{
+		$id = $this->hintId($o);
+
+		return $id === null ? null : (new Element('p', ['class' => 'hint', 'id' => $id]))->setText($o->hint);
+	}
+
+	/** The id of the field's hint, or null when it has none. */
+	public function hintId(object $o): ?string
+	{
+		return self::hasHint($o) ? $o->id . '-hint' : null;
+	}
+
+	/**
 	 * An input for one part of a record.
 	 *
 	 * @param array<string, mixed> $attributes
@@ -134,7 +191,7 @@ final class Markup
 	{
 		$input = new Element('input', ['type' => $type, 'id' => $po->id, 'name' => $po->input_name, 'value' => $value]);
 		$input->setAttributes($attributes);
-		$this->applyHint($input, $po);
+		$this->applyPlaceholder($input, $po);
 		$this->applyPartAttributes($input, $field, $po, $part, $required, $errorsOf);
 
 		return $input;
@@ -153,7 +210,7 @@ final class Markup
 			$textarea->setText(implode("\n", $lines));
 		}
 
-		$this->applyHint($textarea, $po);
+		$this->applyPlaceholder($textarea, $po);
 		$this->applyPartAttributes($textarea, $field, $po, $part, $required);
 
 		return $textarea;
@@ -174,7 +231,7 @@ final class Markup
 
 		$select = new Element('select', ['id' => $po->id, 'name' => $po->input_name]);
 		$this->applyPartAttributes($select, $field, $po, $part, $required);
-		$this->appendOptions($select, $choices, $po->options ?? [], $selected, $po->hint ?? 'Please select an option');
+		$this->appendOptions($select, $choices, $po->options ?? [], $selected, $po->placeholder ?? 'Please select an option');
 
 		return $select;
 	}
@@ -207,14 +264,24 @@ final class Markup
 	}
 
 	/**
-	 * Sets the `placeholder` from the field's hint (see FieldOptions::hint()). Dropdowns use
-	 * the hint as their placeholder option instead.
+	 * Sets the `placeholder` (see FieldOptions::placeholder()). Dropdowns take it as their
+	 * unchoosable first option instead.
+	 */
+	public function applyPlaceholder(Element $element, object $o): void
+	{
+		if (is_string($o->placeholder ?? null) && $o->placeholder !== '') {
+			$element->setAttribute('placeholder', $o->placeholder);
+		}
+	}
+
+	/**
+	 * @deprecated since 1.1.0 and removed in 2.0: a hint is drawn as text now
+	 *             ({@see self::hint()}), so this sets the placeholder, as its new name
+	 *             {@see self::applyPlaceholder()} says.
 	 */
 	public function applyHint(Element $element, object $o): void
 	{
-		if (is_string($o->hint ?? null) && $o->hint !== '') {
-			$element->setAttribute('placeholder', $o->hint);
-		}
+		$this->applyPlaceholder($element, $o);
 	}
 
 	public function applyLengthLimits(Element $element, View\Field $field): void
@@ -230,7 +297,7 @@ final class Markup
 
 	public function applyFieldAttributes(Element $element, View\Field $field, object $o): void
 	{
-		$this->applyGlobalAttributes($element, $o, $field->isRequired(), $field->failed(), $this->describedBy($o->id, $field->messages->whole));
+		$this->applyGlobalAttributes($element, $o, $field->isRequired(), $field->failed(), $this->describedBy($o->id, $field->messages->whole, self::hasHint($o)));
 	}
 
 	/**
@@ -241,12 +308,15 @@ final class Markup
 	 */
 	public function applyPartAttributes(Element $element, View\Field $field, object $po, string $part, bool $required, ?string $errorsOf = null): void
 	{
+		$errors = $this->describedBy($errorsOf ?? $po->id, $field->messages->forPart($part));
+		$hint = $this->hintId($po);
+
 		$this->applyGlobalAttributes(
 			$element,
 			$po,
 			$required && $field->isRequired(),
 			$field->failedOn($part),
-			$this->describedBy($errorsOf ?? $po->id, $field->messages->forPart($part)),
+			$hint === null ? $errors : trim("{$hint} {$errors}"),
 		);
 	}
 
@@ -270,11 +340,22 @@ final class Markup
 	}
 
 	/**
+	 * What describes the control with this id: its hint, when it has one, then its messages,
+	 * when there are any.
+	 *
 	 * @param list<string> $messages
 	 */
-	public function describedBy(string $id, array $messages): ?string
+	public function describedBy(string $id, array $messages, bool $hinted = false): ?string
 	{
-		return $messages === [] ? null : $id . '-errors';
+		$ids = array_filter([$hinted ? $id . '-hint' : null, $messages === [] ? null : $id . '-errors']);
+
+		return $ids === [] ? null : implode(' ', $ids);
+	}
+
+	/** Whether the field has a hint to draw. */
+	public static function hasHint(object $o): bool
+	{
+		return is_string($o->hint ?? null) && $o->hint !== '';
 	}
 
 	/** A value as an attribute takes it, or null for nothing to write. */

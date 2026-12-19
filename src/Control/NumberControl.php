@@ -26,10 +26,10 @@ final readonly class NumberControl implements Control
 			'step' => Markup::scalar($field->bound('step')) ?? self::stepForScale($field->bound('scale')),
 		]);
 
-		$this->markup->applyHint($input, $options);
+		$this->markup->applyPlaceholder($input, $options);
 		$this->markup->applyFieldAttributes($input, $field, $options);
 
-		return $this->markup->wrap($field, $options, $this->markup->label($options), $input);
+		return $this->markup->wrap($field, $options, $this->markup->label($options), $this->markup->hint($options), $input);
 	}
 
 	private static function stepForScale(mixed $scale): string

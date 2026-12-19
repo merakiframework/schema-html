@@ -33,7 +33,7 @@ final readonly class ComboboxControl implements Control
 
 		$this->markup->applyFieldAttributes($input, $field, $options);
 		$input->setAttribute('autocomplete', 'off');
-		$this->markup->applyHint($input, $options);
+		$this->markup->applyPlaceholder($input, $options);
 
 		$datalist = new Element('datalist', ['id' => $listId]);
 		$configs = $options->options ?? [];
@@ -45,6 +45,6 @@ final readonly class ComboboxControl implements Control
 			$datalist->append((new Element('option', ['value' => $value]))->setText((string) $label));
 		}
 
-		return $this->markup->wrap($field, $options, $this->markup->label($options), $input, $datalist);
+		return $this->markup->wrap($field, $options, $this->markup->label($options), $this->markup->hint($options), $input, $datalist);
 	}
 }

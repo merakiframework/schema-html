@@ -140,7 +140,7 @@ beside it.
 - `requireConfirmation($title)` and `onFinalFailure()`: a wizard's review, and what it
   shows when the last check fails. See [Wizards](#wizards).
 - `configure($name)` (or `configureOptionsFor($name)`) returns `FieldOptions`:
-  `label()`, `hint()`, `renderAs(Renderer)`, `renderAsDropdown()`,
+  `label()`, `hint()`, `placeholder()`, `renderAs(Renderer)`, `renderAsDropdown()`,
   `renderAsRadioGroup()`, `renderAsButtonGroup()`, `renderAsSelect()`,
   `renderAsTextarea()`, `allowAddingOptions()`, `readonly()`, `disabled()`, `hidden()`,
   `autocomplete()`, `labelOption($value, $label)` / `labelOptions()` (enum),
@@ -148,6 +148,51 @@ beside it.
   (collection), and `configureFor($part)` for a part of a record.
 
 `Renderer::validFor($field)` lists the renderers a field's type allows.
+
+### Hints and placeholders
+
+A **hint** is text the user reads while answering: what to enter, in what form, or why it
+is asked. It is drawn between the label and the control, and the control names it in
+`aria-describedby`, so a screen reader reads it with the control:
+
+```php
+$options->configure('duration')->hint('An ISO 8601 duration, such as PT1H30M for 1½ hours');
+```
+
+```html
+<div class="field" data-type="duration" data-name="duration">
+  <label for="…">Duration</label>
+  <p class="hint" id="…-hint">An ISO 8601 duration, such as PT1H30M for 1½ hours</p>
+  <input type="text" id="…" name="duration" aria-describedby="…-hint" …>
+  <div class="errors" id="…-errors"></div>
+</div>
+```
+
+- A field drawn as a group (radios, a record, a collection) has its hint after its
+  `<legend>`. Each radio is described by it; a record's or a collection's fieldset is.
+- A checkbox's hint follows its label.
+- A part of a record has its own hint: `configure('home')->configureFor('postal_code')->hint(…)`.
+  An address part whose label had to generalise over several countries gets one already
+  (see [Addresses](#addresses)).
+- A record asked for as one box (a phone number in one country, money in one currency)
+  shows the field's hint beside that box.
+- When the field has failed, the control is described by its hint, then its messages.
+- A hint is plain text, escaped. Style it with `.field .hint`.
+
+A **placeholder** is text inside the empty control. It disappears once the user types, so
+keep it to an example of the answer:
+
+```php
+$options->configure('phone')->placeholder('0412 345 678');
+$options->configure('plan')->renderAsDropdown()->placeholder('Choose a plan');
+```
+
+It is the `placeholder` attribute on inputs and text areas, and the unchoosable first
+option of a dropdown, which reads "Please select an option" unless you give one.
+
+Until 1.1.0 `hint()` set the placeholder. If you used it for an example of the answer,
+call `placeholder()` instead; if you used it to explain the field, it is now shown where
+the user can read it while answering.
 
 ### Autocomplete
 
@@ -179,8 +224,8 @@ asks the core which parts a country uses, so the two cannot disagree.
 
 - **Labels follow the country** when exactly one is allowed: Australia gets "Suburb"
   and "State", Japan "Prefecture", the US "City" and "ZIP Code". With several allowed,
-  the label is neutral ("Administrative Area") and the hint lists the alternatives
-  ("State or province").
+  the label is neutral ("Administrative Area") and the part's hint, shown under it, lists
+  the alternatives ("State or province").
 - **Dropdowns show names and submit codes**: "Queensland" for `AU-QLD`, "Australia" for
   `AU`. The subdivision is a dropdown only when the country is settled; otherwise which
   subdivisions are valid depends on the country chosen, so it stays a text input and the
@@ -322,8 +367,10 @@ final readonly class SignatureControl implements Control
         $input = new Element('input', ['type' => 'text', 'name' => $options->input_name, 'id' => $options->id]);
         $this->markup->applyFieldAttributes($input, $field, $options);
 
-        // The wrapper adds the field's messages; the label goes in with the input.
-        return $this->markup->wrap($field, $options, $this->markup->label($options), $input);
+        // The wrapper adds the field's messages. The label, then the hint (null when there is
+        // none, and left out), go in before the input; applyFieldAttributes() pointed the
+        // input's aria-describedby at the hint.
+        return $this->markup->wrap($field, $options, $this->markup->label($options), $this->markup->hint($options), $input);
     }
 }
 
@@ -332,8 +379,8 @@ $renderer = new FormRenderer($fields);
 $steps = new Wizard\StepRenderer($fields);
 ```
 
-`Control\Markup` holds the shared pieces (the field's wrapper, label, messages, and the
-`required`, length and ARIA attributes) so a custom control draws them the same way the
+`Control\Markup` holds the shared pieces (the field's wrapper, label, hint, placeholder,
+messages, and the `required`, length and ARIA attributes) so a custom control draws them the same way the
 built-in ones do.
 
 ## Request input

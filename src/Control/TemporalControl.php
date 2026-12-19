@@ -31,10 +31,10 @@ final readonly class TemporalControl implements Control
 			'data-slot-source' => $field->type === 'slot' ? Markup::scalar($field->setting('source')) : null,
 		]);
 
-		$this->markup->applyHint($input, $options);
+		$this->markup->applyPlaceholder($input, $options);
 		$this->markup->applyFieldAttributes($input, $field, $options);
 
-		return $this->markup->wrap($field, $options, $this->markup->label($options), $input);
+		return $this->markup->wrap($field, $options, $this->markup->label($options), $this->markup->hint($options), $input);
 	}
 
 	/**

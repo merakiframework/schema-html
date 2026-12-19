@@ -30,9 +30,9 @@ final readonly class CheckboxControl implements Control
 			$options,
 			$field->bound('accepted') === true,
 			$field->failed(),
-			$this->markup->describedBy($options->id, $field->messages->whole),
+			$this->markup->describedBy($options->id, $field->messages->whole, Markup::hasHint($options)),
 		);
 
-		return $this->markup->wrap($field, $options, $this->markup->label($options), $input);
+		return $this->markup->wrap($field, $options, $this->markup->label($options), $this->markup->hint($options), $input);
 	}
 }

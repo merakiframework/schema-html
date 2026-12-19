@@ -27,10 +27,11 @@ final readonly class MoneyControl implements Control
 		$amountValue = Markup::scalar($field->part('amount'));
 
 		if ($settled !== null) {
-			$amount = $this->options->resolvePart($options, $field, 'amount', ['label' => $options->label]);
+			$amount = $this->options->resolvePart($options, $field, 'amount', Markup::askedAsOne($options));
 
 			return $this->markup->wrapAsOne($field, $options, $amount, [
 				$this->markup->label($amount),
+				$this->markup->hint($amount),
 				(new Element('span', ['class' => 'mf-affix']))->setText($settled),
 				$this->markup->partInput($field, $amount, 'amount', 'text', $amountValue, $amountRequired, ['inputmode' => 'decimal']),
 				$this->markup->hiddenPart($this->options->resolvePart($options, $field, 'currency'), $settled),
@@ -42,14 +43,14 @@ final readonly class MoneyControl implements Control
 		$currencies = $field->choicesFor('currency');
 
 		return $this->markup->wrapAsRecord($field, $options, [
-			$this->markup->wrapPart($field, $currency, 'currency', $this->markup->label($currency), $this->markup->partChoice(
+			$this->markup->wrapPart($field, $currency, 'currency', $this->markup->label($currency), $this->markup->hint($currency), $this->markup->partChoice(
 				$field,
 				$currency,
 				'currency',
 				array_combine($currencies, $currencies),
 				self::cannotBeWithout($field, 'currency'),
 			)),
-			$this->markup->wrapPart($field, $amount, 'amount', $this->markup->label($amount), $this->markup->partInput(
+			$this->markup->wrapPart($field, $amount, 'amount', $this->markup->label($amount), $this->markup->hint($amount), $this->markup->partInput(
 				$field,
 				$amount,
 				'amount',
