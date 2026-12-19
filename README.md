@@ -152,7 +152,7 @@ beside it.
 ### Autocomplete
 
 Every field emits the `autocomplete` token a browser needs to fill it in: `email` for
-an email address, `tel` for a phone number, `cc-number` and `address-line1` for those
+an email address, `tel` for a phone number, `cc-number` and `street-address` for those
 parts of a card or address, or nothing where no token means anything.
 
 `autocomplete(false)` emits `autocomplete="off"` for anything a browser should not
@@ -192,8 +192,15 @@ asks the core which parts a country uses, so the two cannot disagree.
   several the core cannot say, so a part is asked for, and not required, where any
   allowed country uses it. Once a country has been submitted the resolution speaks for
   that country.
-- **The street is up to `streetLineLimit` lines** (3 by default), labelled "Street
-  address", "Apartment, unit, etc." and "Address line 3".
+- **How precise the address must be is part of that.** A field that asks only for a
+  suburb (`minPrecisionOf(Address\Precision::Locality)`) still draws the street, since a
+  street is still accepted, but does not require it; one that asks for a state requires
+  neither the street nor the suburb. Set it on the field and the form follows.
+- **The street is one box**, a `<textarea name="…[street]">` with a row for each of the
+  `streetLineLimit` lines the country allows (3 by default), labelled "Street address",
+  with the `street-address` autofill token. `Submission` splits it back into its lines.
+  1.0.0 and 1.0.1 drew an input per line by mistake; `Submission` still reads that form,
+  so a page they drew still submits.
 - **`pattern` and `inputmode`** come from the postal code format for the country.
   `inputmode="numeric"` is set only where the code really is digits: a numeric keyboard
   cannot type Canada's `K1A 0B1` or an Irish eircode.
@@ -374,6 +381,12 @@ it against the form so it knows what shape each field takes:
 
 - a record becomes an object of the parts filled in, and a record with nothing but its
   settled parts was left out;
+- an address's spacing is tidied, since spacing is how a part looks and not what it
+  says: runs of spaces, tabs and no-break spaces become one space, the ends are trimmed,
+  and a part left with nothing in it is left out, because the core reads an empty part
+  as unreadable. Its street becomes a line for each line typed, without blank ones. A
+  street sent a line to an input (`…[street][0]`, `…[street][1]`), as a wizard carries
+  it between steps, is read and tidied the same way;
 - a collection becomes its rows keyed by row key, without the blank one;
 - a checkbox the form drew that sent nothing is `false`;
 - anything the form did not draw (a CSRF token, `_method`, a field someone added in

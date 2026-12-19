@@ -73,41 +73,31 @@ final readonly class AddressControl implements Control
 		};
 	}
 
-	/** As many lines as the country allows, each its own input, submitted as a list. */
+	/**
+	 * One box with a row for each line the country allows, submitted as text and split back into
+	 * its lines by {@see \Meraki\Schema\Html\Submission}.
+	 */
 	private function street(View\Field $field, object $options): Element
 	{
 		$street = $this->options->resolvePart($options, $field, 'street');
 		$limit = $field->bound('streetLineLimit', 'street');
 		$lines = $field->part('street');
-		$lines = is_array($lines) ? array_values($lines) : [];
-		$tokenOverridden = array_key_exists('autocomplete', (array) ($options->street ?? []));
-		$children = [];
+		$lines = is_array($lines) ? array_values(array_filter(array_map(Markup::scalar(...), $lines), is_string(...))) : [];
 
-		for ($line = 0; $line < (is_int($limit) && $limit > 0 ? $limit : 3); $line++) {
-			$lo = clone $street;
-			$lo->input_name = "{$street->input_name}[{$line}]";
-			$lo->id = $street->id . '-' . $line;
-			$lo->label = match ($line) {
-				0 => $street->label,
-				1 => 'Apartment, unit, etc.',
-				default => 'Address line ' . ($line + 1),
-			};
-			$lo->autocomplete = $tokenOverridden ? $street->autocomplete : ($line < 3 ? 'address-line' . ($line + 1) : null);
-			$lo->hint = $line === 0 ? ($street->hint ?? null) : null;
-
-			$children[] = $this->markup->label($lo);
-			$children[] = $this->markup->partInput(
+		return $this->markup->wrapPart(
+			$field,
+			$street,
+			'street',
+			$this->markup->label($street),
+			$this->markup->partTextarea(
 				$field,
-				$lo,
+				$street,
 				'street',
-				'text',
-				Markup::scalar($lines[$line] ?? null),
-				$line === 0 && $field->presenceOf('street') === 'required',
-				errorsOf: $street->id,
-			);
-		}
-
-		return $this->markup->wrapPart($field, $street, 'street', ...$children);
+				$lines,
+				is_int($limit) && $limit > 0 ? $limit : 3,
+				$field->presenceOf('street') === 'required',
+			),
+		);
 	}
 
 	/**

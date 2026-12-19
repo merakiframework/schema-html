@@ -46,7 +46,7 @@ final class RoundTripTest extends HtmlTestCase
 			'full_name' => 'Ada Lovelace',
 			'email' => 'ada@example.com',
 			'mobile[number]' => '0412 345 678',
-			'home[street][0]' => '1 King St',
+			'home[street]' => "Unit 4\r\n1 King St",
 			'home[locality]' => 'Brisbane',
 			'home[subdivision]' => 'AU-QLD',
 			'home[postal_code]' => '4000',
@@ -71,7 +71,7 @@ final class RoundTripTest extends HtmlTestCase
 
 		$first = $this->posted($this->draw($schema->resolve()), [
 			'full_name' => 'Ada Lovelace',
-			'home[street][0]' => '1 King St',
+			'home[street]' => "Unit 4\r\n1 King St",
 			'home[locality]' => 'Brisbane',
 			'plan' => 'weekly',
 			'guests[row1][guest_name]' => 'Grace Hopper',
@@ -81,7 +81,7 @@ final class RoundTripTest extends HtmlTestCase
 		$second = Submission::read($this->posted($redrawn, []), $schema->resolve())->data;
 
 		$this->assertSame('Ada Lovelace', $second->full_name);
-		$this->assertSame(['1 King St'], $second->home->street);
+		$this->assertSame(['Unit 4', '1 King St'], $second->home->street);
 		$this->assertSame('weekly', $second->plan);
 		$this->assertEquals(['row1' => (object) ['guest_name' => 'Grace Hopper', 'vegetarian' => false]], $second->guests);
 	}

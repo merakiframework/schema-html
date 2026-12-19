@@ -21,8 +21,10 @@ use stdClass;
  *         ? $schema->resolve($submission->data)
  *         : $schema->validate($submission->data, locale: 'en', messages: $pack);
  *
- * It shapes and decides nothing else. A value of the wrong shape is passed on for the core to
- * refuse, so what the user hears about it is the core's message, not this class's.
+ * It shapes and decides nothing else, but for tidying an address's spacing and splitting its
+ * street into lines, which the core leaves to whatever drew the form. A value of the wrong
+ * shape is passed on for the core to refuse, so what the user hears about it is the core's
+ * message, not this class's.
  *
  * Once judged, what is kept is what the rules left in: an answer to a field they ignored was
  * not asked for, so it is not saved either.
@@ -301,8 +303,8 @@ final readonly class Submission
 	 */
 	private static function record(View\Field $field, array $parts): ?object
 	{
-		if (is_array($parts['street'] ?? null)) {
-			$parts['street'] = array_values(array_filter($parts['street'], static fn(mixed $line): bool => $line !== null));
+		if ($field->type === 'address') {
+			$parts = self::tidiedAddress($parts);
 		}
 
 		$parts = array_filter($parts, static fn(mixed $part): bool => $part !== null && $part !== []);
@@ -314,6 +316,56 @@ final readonly class Submission
 		}
 
 		return null;
+	}
+
+	/**
+	 * An address as it was meant rather than as it was typed. Spacing is how a part looks, not
+	 * what it says, so runs of it become one space and the ends are trimmed. The street, typed
+	 * in one box, is split into its lines; one sent a line to an input — a wizard carrying it
+	 * between steps — is tidied the same way. A line or a part left with nothing in it is left
+	 * out, since the core reads an empty part as unreadable rather than as nothing.
+	 *
+	 * @param array<array-key, mixed> $parts
+	 * @return array<array-key, mixed>
+	 */
+	private static function tidiedAddress(array $parts): array
+	{
+		foreach ($parts as $name => $value) {
+			$parts[$name] = $name === 'street' ? self::streetLines($value) : self::tidied($value);
+		}
+
+		return $parts;
+	}
+
+	/** @return list<mixed>|mixed the lines, or what was sent when it is not a street at all */
+	private static function streetLines(mixed $street): mixed
+	{
+		$lines = match (true) {
+			is_string($street) => preg_split('/\R/u', $street) ?: [$street],
+			is_array($street) => $street,
+			default => null,
+		};
+
+		if ($lines === null) {
+			return $street;
+		}
+
+		$lines = array_values(array_filter(array_map(self::tidied(...), $lines), static fn(mixed $line): bool => $line !== null));
+
+		return $lines === [] ? null : $lines;
+	}
+
+	/** Text with its spacing tidied, null when nothing is left, and anything else as it was. */
+	private static function tidied(mixed $text): mixed
+	{
+		if (!is_string($text)) {
+			return $text;
+		}
+
+		// \h and \v take in the no-break and other wide spaces; text that is not UTF-8 falls back to ASCII spacing.
+		$text = trim(preg_replace('/[\h\v]+/u', ' ', $text) ?? (string) preg_replace('/\s+/', ' ', $text));
+
+		return $text === '' ? null : $text;
 	}
 
 	/**

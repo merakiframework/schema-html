@@ -65,7 +65,7 @@ final class ConfirmationTest extends HtmlTestCase
 	{
 		$second = $wizard->handle($this->posted($wizard->start(), [
 			'full_name' => 'Ada Lovelace',
-			'home[street][0]' => '1 King St',
+			'home[street]' => '1 King St',
 			'home[locality]' => 'Brisbane',
 			'home[subdivision]' => 'AU-QLD',
 			'home[postal_code]' => '4000',

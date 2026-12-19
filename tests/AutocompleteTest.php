@@ -55,8 +55,7 @@ final class AutocompleteTest extends HtmlTestCase
 	public static function recordPartsWithTokens(): array
 	{
 		return [
-			'street line 1' => ['createAddressField', 'street][0', 'address-line1'],
-			'street line 2' => ['createAddressField', 'street][1', 'address-line2'],
+			'street' => ['createAddressField', 'street', 'street-address'],
 			'dependent locality' => ['createAddressField', 'dependent_locality', 'address-level3'],
 			'locality' => ['createAddressField', 'locality', 'address-level2'],
 			'subdivision' => ['createAddressField', 'subdivision', 'address-level1'],
