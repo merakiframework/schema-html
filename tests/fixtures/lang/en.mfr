@@ -42,6 +42,7 @@ accepted = You have to accept this to continue.
 allowedCurrencies = Choose one of these currencies: {$bound}.
 allowedCountries = Choose one of these countries: {$bound}.
 postalCodeFormat = That is not a valid {$part} for the country you chose.
+streetLineLimit = An address can have {$bound} or fewer lines.
 numberRequired = Enter the {$part}.
 amountRequired = Enter an amount.
 countryRequired = Choose a country.

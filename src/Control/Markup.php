@@ -126,16 +126,34 @@ final class Markup
 	 * An input for one part of a record.
 	 *
 	 * @param array<string, mixed> $attributes
-	 * @param string|null $errorsOf whose messages describe it, when not its own (a street line)
 	 */
-	public function partInput(View\Field $field, object $po, string $part, string $type, ?string $value, bool $required, array $attributes = [], ?string $errorsOf = null): Element
+	public function partInput(View\Field $field, object $po, string $part, string $type, ?string $value, bool $required, array $attributes = []): Element
 	{
 		$input = new Element('input', ['type' => $type, 'id' => $po->id, 'name' => $po->input_name, 'value' => $value]);
 		$input->setAttributes($attributes);
 		$this->applyHint($input, $po);
-		$this->applyPartAttributes($input, $field, $po, $part, $required, $errorsOf);
+		$this->applyPartAttributes($input, $field, $po, $part, $required);
 
 		return $input;
+	}
+
+	/**
+	 * A box for a part typed on several lines, such as an address's street.
+	 *
+	 * @param list<string> $lines what it holds, one to a row
+	 */
+	public function partTextarea(View\Field $field, object $po, string $part, array $lines, int $rows, bool $required): Element
+	{
+		$textarea = new Element('textarea', ['id' => $po->id, 'name' => $po->input_name, 'rows' => (string) $rows]);
+
+		if ($lines !== []) {
+			$textarea->setText(implode("\n", $lines));
+		}
+
+		$this->applyHint($textarea, $po);
+		$this->applyPartAttributes($textarea, $field, $po, $part, $required);
+
+		return $textarea;
 	}
 
 	/**
@@ -216,14 +234,14 @@ final class Markup
 	 * A part is required to fill in only where the record itself is: an optional address may
 	 * be left out whole, so none of its parts is required.
 	 */
-	public function applyPartAttributes(Element $element, View\Field $field, object $po, string $part, bool $required, ?string $errorsOf = null): void
+	public function applyPartAttributes(Element $element, View\Field $field, object $po, string $part, bool $required): void
 	{
 		$this->applyGlobalAttributes(
 			$element,
 			$po,
 			$required && $field->isRequired(),
 			$field->failedOn($part),
-			$this->describedBy($errorsOf ?? $po->id, $field->messages->forPart($part)),
+			$this->describedBy($po->id, $field->messages->forPart($part)),
 		);
 	}
 

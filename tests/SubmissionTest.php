@@ -5,6 +5,7 @@ namespace Meraki\Schema\Html;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use stdClass;
 
@@ -64,21 +65,99 @@ final class SubmissionTest extends HtmlTestCase
 	}
 
 	#[Test]
-	public function the_street_is_the_lines_filled_in(): void
+	public function the_street_is_a_line_for_each_line_typed(): void
+	{
+		$data = $this->home(['street' => "Unit 4\n1 King St"]);
+
+		$this->assertSame(['Unit 4', '1 King St'], $data->home->street);
+		$this->assertSame('AU-QLD', $data->home->subdivision);
+	}
+
+	/** Browsers send CRLF; a pasted address can bring any of them. */
+	#[Test]
+	#[DataProvider('lineBreaks')]
+	public function every_kind_of_line_break_starts_a_new_line(string $break): void
+	{
+		$this->assertSame(['Unit 4', '1 King St'], $this->home(['street' => "Unit 4{$break}1 King St"])->home->street);
+	}
+
+	public static function lineBreaks(): array
+	{
+		return ['CRLF' => ["\r\n"], 'LF' => ["\n"], 'CR' => ["\r"]];
+	}
+
+	/** Spacing is how a line looks, not what it says, so it is tidied and blank lines dropped. */
+	#[Test]
+	public function the_spaces_in_a_street_are_tidied_and_blank_lines_dropped(): void
+	{
+		$data = $this->home(['street' => "  Unit   4 \r\n\r\n \t\n\t1  King\u{00A0}St  \r\n"]);
+
+		$this->assertSame(['Unit 4', '1 King St'], $data->home->street);
+	}
+
+	/**
+	 * A street sent a line to an input — a wizard carrying it between steps, or a page drawn
+	 * before the street was one box — is read the same way, and tidied the same way.
+	 */
+	#[Test]
+	public function a_street_sent_as_lines_is_still_read_and_tidied(): void
+	{
+		$data = $this->home(['street' => ['  1  King St ', '', '   ']]);
+
+		$this->assertSame(['1 King St'], $data->home->street);
+	}
+
+	#[Test]
+	public function the_spaces_in_every_other_part_of_an_address_are_tidied(): void
+	{
+		$data = $this->home(['locality' => '  Fortitude   Valley ', 'postal_code' => ' 4006 ']);
+
+		$this->assertSame('Fortitude Valley', $data->home->locality);
+		$this->assertSame('4006', $data->home->postal_code);
+	}
+
+	/** The core reads an empty part as unreadable rather than as nothing, so none is sent. */
+	#[Test]
+	public function a_part_of_nothing_but_spaces_is_left_out(): void
+	{
+		$data = $this->home(['street' => " \r\n  \t ", 'locality' => '   ']);
+
+		$this->assertObjectNotHasProperty('street', $data->home);
+		$this->assertObjectNotHasProperty('locality', $data->home);
+	}
+
+	#[Test]
+	public function an_optional_address_of_nothing_but_spaces_was_left_out(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createAddressField('home', ['AU'])->makeOptional());
+
+		$submission = Submission::read(new Input([
+			'home' => ['street' => "  \r\n ", 'locality' => ' ', 'subdivision' => '', 'postal_code' => '  ', 'country' => 'AU'],
+		]), $schema->resolve());
+
+		$this->assertEquals(new stdClass(), $submission->data);
+	}
+
+	/**
+	 * An Australian home address as a form drawn for it sends it, with any part given replacing
+	 * the filled-in default.
+	 *
+	 * @param array<string, mixed> $parts
+	 */
+	private function home(array $parts): stdClass
 	{
 		$schema = $this->definition();
 		$schema->add($schema->createAddressField('home', ['AU']));
 
-		$data = Submission::read(new Input(['home' => [
-			'street' => ['1 King St', '', ''],
+		return Submission::read(new Input(['home' => [
+			'street' => "1 King St",
 			'locality' => 'Brisbane',
 			'subdivision' => 'AU-QLD',
 			'postal_code' => '4000',
 			'country' => 'AU',
+			...$parts,
 		]]), $schema->resolve())->data;
-
-		$this->assertSame(['1 King St'], $data->home->street);
-		$this->assertSame('AU-QLD', $data->home->subdivision);
 	}
 
 	/**

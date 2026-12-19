@@ -107,7 +107,7 @@ final class CollectionRenderTest extends HtmlTestCase
 			'pickup' => (object) ['street' => ['1 King St'], 'locality' => 'Brisbane', 'subdivision' => 'AU-QLD', 'postal_code' => '4000', 'country' => 'AU'],
 		]]]));
 
-		$this->assertSame('1 King St', $this->one($html, 'input[name="lessons[first][pickup][street][0]"]')->getAttribute('value'));
+		$this->assertSame('1 King St', $this->one($html, 'textarea[name="lessons[first][pickup][street]"]')->textContent);
 		$this->assertSame('Brisbane', $this->one($html, 'input[name="lessons[first][pickup][locality]"]')->getAttribute('value'));
 		$this->one($html, 'input[name="lessons[row1][pickup][postal_code]"]');
 		$this->one($html, 'input[type=hidden][name="lessons[row1][pickup][country]"][value=AU]');

@@ -63,28 +63,123 @@ final class AddressRenderTest extends HtmlTestCase
 
 	// The street.
 
+	/**
+	 * The street is a list of lines in the core, and one box is the simpler way to type it: a
+	 * row for each line the country allows, and the browser's street-address autofill.
+	 */
 	#[Test]
-	public function the_street_gets_as_many_lines_as_the_country_allows(): void
+	public function the_street_is_one_box_with_a_row_for_each_line_the_country_allows(): void
 	{
 		$html = $this->render(['billing' => 'AU']);
 
-		$lines = $this->all($html, 'input[name^="billing[street]"]');
-		$this->assertSame(['billing[street][0]', 'billing[street][1]', 'billing[street][2]'], array_map(static fn($l) => $l->getAttribute('name'), $lines));
-		$this->assertTrue($lines[0]->hasAttribute('required'));
-		$this->assertFalse($lines[1]->hasAttribute('required'));
+		$street = $this->one($html, 'textarea[name="billing[street]"]');
+		$this->assertSame('3', $street->getAttribute('rows'));
+		$this->assertSame('street-address', $street->getAttribute('autocomplete'));
+		$this->assertTrue($street->hasAttribute('required'));
+		$this->assertNone($html, 'input[name^="billing[street]"]');
 	}
 
 	#[Test]
-	public function the_street_lines_given_are_drawn_back(): void
+	public function the_street_is_labelled_once(): void
+	{
+		$html = $this->render(['billing' => 'AU']);
+
+		$this->assertSame(['Street address'], $this->texts($html, '[data-name="billing.street"] label'));
+		$this->assertSame(
+			$this->one($html, 'textarea[name="billing[street]"]')->getAttribute('id'),
+			$this->one($html, '[data-name="billing.street"] label')->getAttribute('for'),
+		);
+	}
+
+	#[Test]
+	public function the_street_label_can_be_changed(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createAddressField('billing', ['AU']));
+		$options = new FormOptions();
+		$options->configureOptionsFor('billing')->configureOptionsFor('street')->label('Street');
+
+		$this->assertSame(['Street'], $this->texts($this->draw($schema->resolve(), $options), '[data-name="billing.street"] label'));
+	}
+
+	#[Test]
+	public function the_street_lines_given_are_drawn_back_one_to_a_row(): void
 	{
 		$schema = $this->definition();
 		$schema->add($schema->createAddressField('billing', ['AU']));
 
 		$html = $this->draw($schema->resolve((object) ['billing' => (object) ['street' => ['Unit 4', '1 King St'], 'country' => 'AU']]));
 
-		$this->assertSame('Unit 4', $this->one($html, 'input[name="billing[street][0]"]')->getAttribute('value'));
-		$this->assertSame('1 King St', $this->one($html, 'input[name="billing[street][1]"]')->getAttribute('value'));
-		$this->assertFalse($this->one($html, 'input[name="billing[street][2]"]')->hasAttribute('value'));
+		$this->assertSame("Unit 4\n1 King St", $this->one($html, 'textarea[name="billing[street]"]')->textContent);
+	}
+
+	#[Test]
+	public function a_street_is_written_into_the_box_as_text_not_markup(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createAddressField('billing', ['AU']));
+
+		$html = $this->draw($schema->resolve((object) ['billing' => (object) ['street' => ['</textarea><b>1 King St</b>'], 'country' => 'AU']]));
+
+		$this->assertSame('</textarea><b>1 King St</b>', $this->one($html, 'textarea[name="billing[street]"]')->textContent);
+		$this->assertNone($html, 'b');
+	}
+
+	#[Test]
+	public function a_street_message_is_shown_beside_the_street(): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createAddressField('billing', ['AU']));
+
+		$html = $this->draw($this->validated($schema, (object) ['billing' => (object) [
+			'street' => ['1', '2', '3', '4'],
+			'locality' => 'Brisbane',
+			'subdivision' => 'AU-QLD',
+			'postal_code' => '4000',
+			'country' => 'AU',
+		]]));
+
+		$street = $this->one($html, 'textarea[name="billing[street]"]');
+		$this->assertSame(['An address can have 3 or fewer lines.'], $this->texts($html, '[data-name="billing.street"] .errors p'));
+		$this->assertSame('true', $street->getAttribute('aria-invalid'));
+		$this->assertSame($street->getAttribute('id') . '-errors', $street->getAttribute('aria-describedby'));
+	}
+
+	// How precise the address must be.
+
+	/**
+	 * The field's precision decides which of the country's parts it asks for: an area needs no
+	 * street, and a state needs neither a street nor a suburb. A part it does not ask for is
+	 * still drawn, since a more precise answer is accepted, but not required.
+	 *
+	 * @param list<string> $required
+	 * @param list<string> $optional
+	 */
+	#[Test]
+	#[DataProvider('precisions')]
+	public function the_precision_the_field_asks_for_decides_which_parts_are_required(Address\Precision $precision, array $required, array $optional): void
+	{
+		$schema = $this->definition();
+		$schema->add($schema->createAddressField('billing', ['AU'])->minPrecisionOf($precision));
+
+		$html = $this->draw($schema->resolve());
+
+		foreach ($required as $part) {
+			$this->assertTrue($this->one($html, "[name=\"billing[{$part}]\"]")->hasAttribute('required'), "{$part} is required");
+		}
+
+		foreach ($optional as $part) {
+			$this->assertFalse($this->one($html, "[name=\"billing[{$part}]\"]")->hasAttribute('required'), "{$part} is optional");
+		}
+	}
+
+	public static function precisions(): array
+	{
+		return [
+			'a street address' => [Address\Precision::Street, ['street', 'locality', 'subdivision', 'postal_code'], []],
+			'a suburb' => [Address\Precision::Locality, ['locality', 'subdivision', 'postal_code'], ['street']],
+			'a state' => [Address\Precision::Subdivision, ['subdivision'], ['street', 'locality', 'postal_code']],
+		];
 	}
 
 	// Dropdowns.
@@ -224,7 +319,7 @@ final class AddressRenderTest extends HtmlTestCase
 	public static function partsAnAuthorCanIgnore(): array
 	{
 		return [
-			'the street' => [Address\Part::Street, 'input[name^="billing[street]"]'],
+			'the street' => [Address\Part::Street, '[name="billing[street]"]'],
 			'the postal code' => [Address\Part::PostalCode, '[name="billing[postal_code]"]'],
 			'the subdivision' => [Address\Part::Subdivision, '[name="billing[subdivision]"]'],
 		];

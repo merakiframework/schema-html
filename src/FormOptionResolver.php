@@ -44,7 +44,7 @@ final class FormOptionResolver
 	 */
 	private const PARTS = [
 		'address' => [
-			'street' => ['label' => 'Street address'],
+			'street' => ['label' => 'Street address', 'autocompleteToken' => 'street-address'],
 			'dependent_locality' => ['label' => 'Dependent Locality', 'autocompleteToken' => 'address-level3'],
 			'locality' => ['label' => 'Locality', 'autocompleteToken' => 'address-level2'],
 			'subdivision' => ['label' => 'Administrative Area', 'autocompleteToken' => 'address-level1'],

@@ -10,9 +10,9 @@ the data: every limit, every requirement and every message comes from the resolu
 
 It draws a form on one page, or one group at a time as a wizard ending on a review.
 
-> **1.0 requires `meraki/schema` 2.0**, a breaking rewrite of the core; see
-> [Upgrading from 0.x](#upgrading-from-0x). This library's 0.x releases work only with the
-> core's 1.x, which should not be used.
+> **1.0 and later require `meraki/schema` 2.0**, a breaking rewrite of the core; see
+> [Upgrading from 0.x](#upgrading-from-0x), then [Upgrading from 1.x](#upgrading-from-1x).
+> This library's 0.x releases work only with the core's 1.x, which should not be used.
 
 ## Usage
 
@@ -152,7 +152,7 @@ beside it.
 ### Autocomplete
 
 Every field emits the `autocomplete` token a browser needs to fill it in: `email` for
-an email address, `tel` for a phone number, `cc-number` and `address-line1` for those
+an email address, `tel` for a phone number, `cc-number` and `street-address` for those
 parts of a card or address, or nothing where no token means anything.
 
 `autocomplete(false)` emits `autocomplete="off"` for anything a browser should not
@@ -192,8 +192,13 @@ asks the core which parts a country uses, so the two cannot disagree.
   several the core cannot say, so a part is asked for, and not required, where any
   allowed country uses it. Once a country has been submitted the resolution speaks for
   that country.
-- **The street is up to `streetLineLimit` lines** (3 by default), labelled "Street
-  address", "Apartment, unit, etc." and "Address line 3".
+- **How precise the address must be is part of that.** A field that asks only for a
+  suburb (`minPrecisionOf(Address\Precision::Locality)`) still draws the street, since a
+  street is still accepted, but does not require it; one that asks for a state requires
+  neither the street nor the suburb. Set it on the field and the form follows.
+- **The street is one box**, a `<textarea name="…[street]">` with a row for each of the
+  `streetLineLimit` lines the country allows (3 by default), labelled "Street address",
+  with the `street-address` autofill token. `Submission` splits it back into its lines.
 - **`pattern` and `inputmode`** come from the postal code format for the country.
   `inputmode="numeric"` is set only where the code really is digits: a numeric keyboard
   cannot type Canada's `K1A 0B1` or an Irish eircode.
@@ -374,6 +379,12 @@ it against the form so it knows what shape each field takes:
 
 - a record becomes an object of the parts filled in, and a record with nothing but its
   settled parts was left out;
+- an address's spacing is tidied, since spacing is how a part looks and not what it
+  says: runs of spaces, tabs and no-break spaces become one space, the ends are trimmed,
+  and a part left with nothing in it is left out, because the core reads an empty part
+  as unreadable. Its street becomes a line for each line typed, without blank ones. A
+  street sent a line to an input (`…[street][0]`, `…[street][1]`), as a wizard carries
+  it between steps, is read and tidied the same way;
 - a collection becomes its rows keyed by row key, without the blank one;
 - a checkbox the form drew that sent nothing is `false`;
 - anything the form did not draw (a CSRF token, `_method`, a field someone added in
@@ -428,6 +439,19 @@ $submission = Submission::read(Input::fromGlobals(), $schema->resolve());
 
 `TokenMismatch` is an exception rather than a validation failure because it is not
 user-correctable: answer 403 (or 419), don't draw the form again.
+
+## Upgrading from 1.x
+
+- An address's street is one `<textarea name="…[street]">` instead of an input per line
+  (`…[street][0]`, `…[street][1]`, …). `Submission` reads both, so a page drawn by 1.x
+  still submits, but CSS or scripts that pick out a street line need changing. Its
+  autofill token is `street-address` (was `address-line1` to `address-line3`), and the
+  "Apartment, unit, etc." and "Address line 3" labels are gone.
+- `Submission` tidies an address's spacing, so a part of nothing but spaces is left out
+  rather than passed on, and the core reports it as missing.
+- `Markup::partInput()` and `Markup::applyPartAttributes()` no longer take `$errorsOf`,
+  which only a street line used. `Markup::partTextarea()` draws a part typed on several
+  lines.
 
 ## Upgrading from 0.x
 
