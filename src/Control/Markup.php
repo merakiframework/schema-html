@@ -126,13 +126,14 @@ final class Markup
 	 * An input for one part of a record.
 	 *
 	 * @param array<string, mixed> $attributes
+	 * @param string|null $errorsOf whose messages describe it, when not its own
 	 */
-	public function partInput(View\Field $field, object $po, string $part, string $type, ?string $value, bool $required, array $attributes = []): Element
+	public function partInput(View\Field $field, object $po, string $part, string $type, ?string $value, bool $required, array $attributes = [], ?string $errorsOf = null): Element
 	{
 		$input = new Element('input', ['type' => $type, 'id' => $po->id, 'name' => $po->input_name, 'value' => $value]);
 		$input->setAttributes($attributes);
 		$this->applyHint($input, $po);
-		$this->applyPartAttributes($input, $field, $po, $part, $required);
+		$this->applyPartAttributes($input, $field, $po, $part, $required, $errorsOf);
 
 		return $input;
 	}
@@ -234,14 +235,14 @@ final class Markup
 	 * A part is required to fill in only where the record itself is: an optional address may
 	 * be left out whole, so none of its parts is required.
 	 */
-	public function applyPartAttributes(Element $element, View\Field $field, object $po, string $part, bool $required): void
+	public function applyPartAttributes(Element $element, View\Field $field, object $po, string $part, bool $required, ?string $errorsOf = null): void
 	{
 		$this->applyGlobalAttributes(
 			$element,
 			$po,
 			$required && $field->isRequired(),
 			$field->failedOn($part),
-			$this->describedBy($po->id, $field->messages->forPart($part)),
+			$this->describedBy($errorsOf ?? $po->id, $field->messages->forPart($part)),
 		);
 	}
 

@@ -10,9 +10,9 @@ the data: every limit, every requirement and every message comes from the resolu
 
 It draws a form on one page, or one group at a time as a wizard ending on a review.
 
-> **1.0 and later require `meraki/schema` 2.0**, a breaking rewrite of the core; see
-> [Upgrading from 0.x](#upgrading-from-0x), then [Upgrading from 1.x](#upgrading-from-1x).
-> This library's 0.x releases work only with the core's 1.x, which should not be used.
+> **1.0 requires `meraki/schema` 2.0**, a breaking rewrite of the core; see
+> [Upgrading from 0.x](#upgrading-from-0x). This library's 0.x releases work only with the
+> core's 1.x, which should not be used.
 
 ## Usage
 
@@ -199,6 +199,8 @@ asks the core which parts a country uses, so the two cannot disagree.
 - **The street is one box**, a `<textarea name="…[street]">` with a row for each of the
   `streetLineLimit` lines the country allows (3 by default), labelled "Street address",
   with the `street-address` autofill token. `Submission` splits it back into its lines.
+  1.0.0 and 1.0.1 drew an input per line by mistake; `Submission` still reads that form,
+  so a page they drew still submits.
 - **`pattern` and `inputmode`** come from the postal code format for the country.
   `inputmode="numeric"` is set only where the code really is digits: a numeric keyboard
   cannot type Canada's `K1A 0B1` or an Irish eircode.
@@ -439,19 +441,6 @@ $submission = Submission::read(Input::fromGlobals(), $schema->resolve());
 
 `TokenMismatch` is an exception rather than a validation failure because it is not
 user-correctable: answer 403 (or 419), don't draw the form again.
-
-## Upgrading from 1.x
-
-- An address's street is one `<textarea name="…[street]">` instead of an input per line
-  (`…[street][0]`, `…[street][1]`, …). `Submission` reads both, so a page drawn by 1.x
-  still submits, but CSS or scripts that pick out a street line need changing. Its
-  autofill token is `street-address` (was `address-line1` to `address-line3`), and the
-  "Apartment, unit, etc." and "Address line 3" labels are gone.
-- `Submission` tidies an address's spacing, so a part of nothing but spaces is left out
-  rather than passed on, and the core reports it as missing.
-- `Markup::partInput()` and `Markup::applyPartAttributes()` no longer take `$errorsOf`,
-  which only a street line used. `Markup::partTextarea()` draws a part typed on several
-  lines.
 
 ## Upgrading from 0.x
 
