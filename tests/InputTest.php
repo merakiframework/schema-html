@@ -5,6 +5,7 @@ namespace Meraki\Schema\Html;
 
 use Meraki\Schema\Field\ShapeProblem;
 use Meraki\Schema\Field\Unreceived;
+use Meraki\Schema\Html\Support\Uploads;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\UploadedFileInterface;
 use PHPUnit\Framework\TestCase;
@@ -22,6 +23,7 @@ final class InputTest extends TestCase
 	{
 		$_POST = [];
 		$_FILES = [];
+		Uploads::removeAll();
 	}
 
 	#[Test]
@@ -75,7 +77,7 @@ final class InputTest extends TestCase
 			'name' => 'cv.pdf',
 			'type' => 'application/pdf',
 			'size' => 1024,
-			'tmp_name' => '/tmp/php123',
+			'tmp_name' => Uploads::stored(Uploads::PDF),
 			'error' => UPLOAD_ERR_OK,
 		]];
 
@@ -98,7 +100,7 @@ final class InputTest extends TestCase
 				'name' => ['a.pdf', 'b.pdf'],
 				'type' => ['application/pdf', 'application/pdf'],
 				'size' => [10, 20],
-				'tmp_name' => ['/tmp/a', '/tmp/b'],
+				'tmp_name' => [Uploads::stored(Uploads::PDF), Uploads::stored(Uploads::PDF)],
 				'error' => [UPLOAD_ERR_OK, UPLOAD_ERR_OK],
 			],
 			'avatar' => [
@@ -127,6 +129,7 @@ final class InputTest extends TestCase
 		$file->method('getClientFilename')->willReturn('cv.pdf');
 		$file->method('getClientMediaType')->willReturn('application/pdf');
 		$file->method('getSize')->willReturn(2048);
+		$file->method('getStream')->willReturn(Uploads::onDisk(Uploads::stored(Uploads::PDF)));
 
 		$request = $this->createMock(ServerRequestInterface::class);
 		$request->method('getParsedBody')->willReturn(['full_name' => 'Jane', 'bio' => '']);
@@ -140,6 +143,77 @@ final class InputTest extends TestCase
 			['name' => 'cv.pdf', 'type' => 'application/pdf', 'size' => 2048],
 			$input->get('resume')->toArray(),
 		);
+	}
+
+	/**
+	 * A claim is whatever the sender wrote: a page renamed photo.png would otherwise pass as a PNG.
+	 */
+	#[Test]
+	public function an_upload_is_the_type_its_bytes_show_not_the_type_it_claims(): void
+	{
+		$_FILES = ['photo' => [
+			'name' => 'photo.png',
+			'type' => 'image/png',
+			'size' => strlen(Uploads::SVG),
+			'tmp_name' => Uploads::stored(Uploads::SVG),
+			'error' => UPLOAD_ERR_OK,
+		]];
+
+		$this->assertSame('image/svg+xml', Input::fromGlobals()->get('photo')->toArray()['type']);
+	}
+
+	#[Test]
+	public function an_upload_whose_stored_file_cannot_be_read_is_of_an_unknown_type(): void
+	{
+		$_FILES = ['photo' => [
+			'name' => 'photo.png',
+			'type' => 'image/png',
+			'size' => 1024,
+			'tmp_name' => sys_get_temp_dir() . '/no-such-upload-' . bin2hex(random_bytes(8)),
+			'error' => UPLOAD_ERR_OK,
+		]];
+
+		$this->assertSame(Input::UNKNOWN_TYPE, Input::fromGlobals()->get('photo')->toArray()['type']);
+	}
+
+	/**
+	 * Some PSR-7 libraries keep small uploads in memory. Its first bytes show the type, and the
+	 * stream is left where it was, so the application still saves the whole file.
+	 */
+	#[Test]
+	public function a_psr7_upload_held_in_memory_is_read_for_its_type_and_left_where_it_was(): void
+	{
+		$stream = Uploads::inMemory(Uploads::PNG, position: 5);
+		$file = $this->createMock(UploadedFileInterface::class);
+		$file->method('getError')->willReturn(UPLOAD_ERR_OK);
+		$file->method('getClientFilename')->willReturn('cv.pdf');
+		$file->method('getClientMediaType')->willReturn('application/pdf');
+		$file->method('getSize')->willReturn(strlen(Uploads::PNG));
+		$file->method('getStream')->willReturn($stream);
+
+		$request = $this->createMock(ServerRequestInterface::class);
+		$request->method('getParsedBody')->willReturn([]);
+		$request->method('getUploadedFiles')->willReturn(['resume' => $file]);
+
+		$this->assertSame('image/png', Input::fromPsrRequest($request)->get('resume')->toArray()['type']);
+		$this->assertSame(5, $stream->tell());
+	}
+
+	#[Test]
+	public function a_psr7_upload_already_moved_away_is_of_an_unknown_type(): void
+	{
+		$file = $this->createMock(UploadedFileInterface::class);
+		$file->method('getError')->willReturn(UPLOAD_ERR_OK);
+		$file->method('getClientFilename')->willReturn('cv.pdf');
+		$file->method('getClientMediaType')->willReturn('application/pdf');
+		$file->method('getSize')->willReturn(2048);
+		$file->method('getStream')->willThrowException(new \RuntimeException('Moved.'));
+
+		$request = $this->createMock(ServerRequestInterface::class);
+		$request->method('getParsedBody')->willReturn([]);
+		$request->method('getUploadedFiles')->willReturn(['resume' => $file]);
+
+		$this->assertSame(Input::UNKNOWN_TYPE, Input::fromPsrRequest($request)->get('resume')->toArray()['type']);
 	}
 
 	/** @return array<string, array{int, ShapeProblem}> */
@@ -185,7 +259,7 @@ final class InputTest extends TestCase
 			'name' => ['a.pdf', 'b.pdf'],
 			'type' => ['application/pdf', 'application/pdf'],
 			'size' => [10, 0],
-			'tmp_name' => ['/tmp/a', ''],
+			'tmp_name' => [Uploads::stored(Uploads::PDF), ''],
 			'error' => [UPLOAD_ERR_OK, UPLOAD_ERR_PARTIAL],
 		]];
 

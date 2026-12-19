@@ -7,6 +7,7 @@ use Meraki\Schema\Field\Unreceived;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\UploadedFileInterface;
 use ArrayAccess;
+use finfo;
 
 /**
  * A normalized, read-only view over request input that smooths over PHP's
@@ -18,6 +19,9 @@ use ArrayAccess;
  * - The checkbox convention 'on' becomes boolean true.
  * - Uploaded files are merged in alongside body fields, keyed by input name,
  *   each as a { name, type, size } metadata array (ready for the File field).
+ *   The type is the one the file's bytes show, never the one the browser
+ *   claimed: a claim is whatever the sender wrote, so a page renamed photo.png
+ *   would otherwise pass as a PNG.
  *   One that never arrived — too large, or cut off — is an {@see Unreceived}
  *   instead, so the field fails saying so; one the server could not store
  *   raises {@see UploadFailed}. No file chosen is no entry at all.
@@ -31,6 +35,12 @@ use ArrayAccess;
  */
 final class Input implements ArrayAccess
 {
+	/** What an upload is when its bytes cannot be read: something, but nothing a type check accepts by name. */
+	public const string UNKNOWN_TYPE = 'application/octet-stream';
+
+	/** How much of a stream is read to tell its type: every format's signature sits well inside it. */
+	private const int BYTES_TO_SNIFF = 64 * 1024;
+
 	/** @var array<array-key, mixed> */
 	private array $data;
 
@@ -173,7 +183,7 @@ final class Input implements ArrayAccess
 	}
 
 	/**
-	 * @param array{name: mixed, type: mixed, size: mixed, error?: mixed} $info
+	 * @param array{name: mixed, type: mixed, size: mixed, tmp_name?: mixed, error?: mixed} $info
 	 * @param string $field the input's name, for the message if the server could not store it
 	 * @throws UploadFailed
 	 */
@@ -190,6 +200,7 @@ final class Input implements ArrayAccess
 				'name' => $info['name'][$key],
 				'type' => $info['type'][$key] ?? null,
 				'size' => $info['size'][$key] ?? null,
+				'tmp_name' => $info['tmp_name'][$key] ?? null,
 				'error' => $info['error'][$key] ?? UPLOAD_ERR_OK,
 			], "{$field}[{$key}]");
 
@@ -204,8 +215,8 @@ final class Input implements ArrayAccess
 	/**
 	 * One upload as the core takes it: its details when it arrived, `null` when no file was chosen.
 	 *
-	 * @param array{name: mixed, type: mixed, size: mixed, error?: mixed} $info
-	 * @return array{name: mixed, type: mixed, size: mixed}|Unreceived|null
+	 * @param array{name: mixed, type: mixed, size: mixed, tmp_name?: mixed, error?: mixed} $info
+	 * @return array{name: mixed, type: string, size: mixed}|Unreceived|null
 	 * @throws UploadFailed
 	 */
 	private static function upload(array $info, string $field): array|Unreceived|null
@@ -215,7 +226,7 @@ final class Input implements ArrayAccess
 		return match ($error) {
 			UPLOAD_ERR_OK => [
 				'name' => $info['name'],
-				'type' => $info['type'],
+				'type' => self::typeOfFile($info['tmp_name'] ?? null),
 				'size' => $info['size'],
 			],
 			UPLOAD_ERR_NO_FILE => null,
@@ -270,7 +281,7 @@ final class Input implements ArrayAccess
 			$entry = match ($file->getError()) {
 				UPLOAD_ERR_OK => [
 					'name' => $file->getClientFilename(),
-					'type' => $file->getClientMediaType(),
+					'type' => self::typeOfStream($file),
 					'size' => $file->getSize(),
 				],
 				UPLOAD_ERR_NO_FILE => null,
@@ -283,5 +294,64 @@ final class Input implements ArrayAccess
 		}
 
 		return $normalized;
+	}
+
+	/**
+	 * The type a stored upload's bytes show, read from the file PHP kept it in.
+	 */
+	private static function typeOfFile(mixed $path): string
+	{
+		if (!is_string($path) || $path === '' || !is_file($path) || !is_readable($path)) {
+			return self::UNKNOWN_TYPE;
+		}
+
+		return self::typeFrom((new finfo(FILEINFO_MIME_TYPE))->file($path));
+	}
+
+	/**
+	 * The type an upload's bytes show. From its file when the stream has one (as a server's
+	 * uploads do), so nothing is read twice; otherwise from its first bytes, where a type shows,
+	 * leaving the stream where it was found. A stream that cannot be put back is not read at all,
+	 * since reading it would leave nothing for the application to save.
+	 */
+	private static function typeOfStream(UploadedFileInterface $file): string
+	{
+		try {
+			$stream = $file->getStream();
+			$path = $stream->getMetadata('uri');
+
+			if (is_string($path) && is_file($path)) {
+				return self::typeOfFile($path);
+			}
+
+			if (!$stream->isReadable() || !$stream->isSeekable()) {
+				return self::UNKNOWN_TYPE;
+			}
+
+			$position = $stream->tell();
+			$stream->rewind();
+			$head = '';
+
+			while (strlen($head) < self::BYTES_TO_SNIFF && !$stream->eof()) {
+				$chunk = $stream->read(self::BYTES_TO_SNIFF - strlen($head));
+
+				if ($chunk === '') {
+					break;
+				}
+
+				$head .= $chunk;
+			}
+
+			$stream->seek($position);
+		} catch (\RuntimeException) {
+			return self::UNKNOWN_TYPE;
+		}
+
+		return self::typeFrom((new finfo(FILEINFO_MIME_TYPE))->buffer($head));
+	}
+
+	private static function typeFrom(string|false $detected): string
+	{
+		return is_string($detected) && $detected !== '' ? $detected : self::UNKNOWN_TYPE;
 	}
 }

@@ -343,7 +343,8 @@ built-in ones do.
 - a present but unfilled field arrives as `''` and becomes `null` (presence is still
   recoverable with `has()`);
 - a ticked checkbox submits `'on'` and becomes `true`;
-- uploaded files are merged in by input name as `{ name, type, size }`;
+- uploaded files are merged in by input name as `{ name, type, size }`, where `type` is
+  the one the file's bytes show (see [An upload's type](#an-uploads-type));
 - nested names like `price[amount]` are reachable with chained `get()`, `ArrayAccess`
   or object access.
 
@@ -354,6 +355,25 @@ $input = Input::fromGlobals();                 // $_POST + $_FILES
 $input = Input::fromPsrRequest($request);      // PSR-7 parsed body + uploads
 $input = new Input([...]);                     // already-merged array (tests)
 ```
+
+### An upload's type
+
+An upload's `type` is read from its bytes with PHP's `fileinfo`, never taken from what the
+browser said. The browser's claim is whatever the sender wrote, so a page saved as
+`photo.png` would otherwise pass `allowTypes('image/png')`. Read from its bytes it is
+`text/html` or `image/svg+xml`, and the field refuses it.
+
+- `fromGlobals()` reads the file PHP stored the upload in (`tmp_name`).
+- `fromPsrRequest()` reads the file behind the upload's stream when there is one, as a
+  server's uploads have. A stream held only in memory has its first 64 KiB read and is
+  put back where it was, so your code still saves the whole file.
+- An upload whose bytes cannot be read (its file is gone, it was already moved, or its
+  stream cannot be put back after reading) is `Input::UNKNOWN_TYPE`,
+  `application/octet-stream`, which no type list accepts unless it names it.
+
+The client's name for the file is still passed on as `name`. Do not use its extension to
+decide how to serve the file: save it under a name of your own, with the extension the
+type says.
 
 ### When an upload fails
 
